@@ -254,7 +254,22 @@ function buildGridTopology(shape, diff, seed) {
   // Keep ONLY the largest 4-connected component so zero unreachable islands exist
   keepLargestComponent(activeGrid, rows, cols);
 
-  // Smooth organic wave + hand-drawn vertex warping so corridors flow with curves, not boxy 90° lines!
+  // Keep outer silhouette vertices crisp & true to shape; warp ONLY interior vertices for curvy paths!
+  function isActiveCell(r, c) {
+    return r >= 0 && r < rows && c >= 0 && c < cols && activeGrid[r][c] === 1;
+  }
+
+  function isOuterCorner(c, r) {
+    // A grid corner (c, r) is shared by cells (r-1,c-1), (r-1,c), (r,c-1), (r,c).
+    // If all 4 surrounding cells are active, it is strictly an interior vertex!
+    return !(
+      isActiveCell(r - 1, c - 1) &&
+      isActiveCell(r - 1, c) &&
+      isActiveCell(r, c - 1) &&
+      isActiveCell(r, c)
+    );
+  }
+
   const phaseRng = createRng(seed ^ 0x41a7);
   const p1 = phaseRng() * Math.PI * 2;
   const p2 = phaseRng() * Math.PI * 2;
@@ -267,18 +282,24 @@ function buildGridTopology(shape, diff, seed) {
     const hit = vertexCache.get(key);
     if (hit) return hit;
 
-    // Gentle low-frequency flowing wave across the whole sketchbook
-    const waveX = Math.sin(r * 0.68 + p1) * 0.16 + Math.cos((c + r) * 0.42 + p2) * 0.08;
-    const waveY = Math.cos(c * 0.68 + p3) * 0.16 + Math.sin((c - r) * 0.42 + p4) * 0.08;
+    if (isOuterCorner(c, r)) {
+      const pt = [c * cellSize, r * cellSize];
+      vertexCache.set(key, pt);
+      return pt;
+    }
+
+    // Gentle low-frequency flowing wave across interior paths
+    const waveX = Math.sin(r * 0.68 + p1) * 0.17 + Math.cos((c + r) * 0.42 + p2) * 0.08;
+    const waveY = Math.cos(c * 0.68 + p3) * 0.17 + Math.sin((c - r) * 0.42 + p4) * 0.08;
 
     // Subtle per-corner organic hand irregularity
     const vrng = createRng(hashInts(c * 73 + 17, r * 139 + 31, seed));
-    const jitX = (vrng() - 0.5) * 0.16;
-    const jitY = (vrng() - 0.5) * 0.16;
+    const jitX = (vrng() - 0.5) * 0.18;
+    const jitY = (vrng() - 0.5) * 0.18;
 
     // Strictly bounded so no two adjacent grid corners can ever cross or pinch a corridor!
-    const dx = Math.max(-0.25, Math.min(0.25, waveX + jitX));
-    const dy = Math.max(-0.25, Math.min(0.25, waveY + jitY));
+    const dx = Math.max(-0.26, Math.min(0.26, waveX + jitX));
+    const dy = Math.max(-0.26, Math.min(0.26, waveY + jitY));
     const pt = [(c + dx) * cellSize, (r + dy) * cellSize];
     vertexCache.set(key, pt);
     return pt;
@@ -752,6 +773,20 @@ function buildHexTopology(diff, seed) {
     }
   }
 
+  // Keep outer hexagon vertices crisp; warp only interior vertices for curvy paths!
+  const outerHexVertexKeys = new Set();
+  for (const cell of cells) {
+    for (let d = 0; d < 6; d++) {
+      const [dq, dr] = HEX_DIRS[d];
+      if (coordMap.get(`${cell.q + dq},${cell.r + dr}`) === undefined) {
+        for (const vi of [d, (d + 1) % 6]) {
+          const [rx, ry] = hexVertex(cell.cx, cell.cy, size, vi);
+          outerHexVertexKeys.add(`${Math.round(rx * 100)},${Math.round(ry * 100)}`);
+        }
+      }
+    }
+  }
+
   const phaseRng = createRng(seed ^ 0x73b9);
   const hp1 = phaseRng() * Math.PI * 2;
   const hp2 = phaseRng() * Math.PI * 2;
@@ -762,8 +797,13 @@ function buildHexTopology(diff, seed) {
     const key = `${Math.round(rawX * 100)},${Math.round(rawY * 100)}`;
     const hit = hexVertexCache.get(key);
     if (hit) return { key, pt: hit };
-    const wx = Math.sin(rawY * 0.55 + hp1) * 0.14;
-    const wy = Math.cos(rawX * 0.55 + hp2) * 0.14;
+    if (outerHexVertexKeys.has(key)) {
+      const pt = [rawX, rawY];
+      hexVertexCache.set(key, pt);
+      return { key, pt };
+    }
+    const wx = Math.sin(rawY * 0.55 + hp1) * 0.16;
+    const wy = Math.cos(rawX * 0.55 + hp2) * 0.16;
     const pt = [rawX + wx, rawY + wy];
     hexVertexCache.set(key, pt);
     return { key, pt };

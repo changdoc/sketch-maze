@@ -48,9 +48,9 @@ export class SketchRenderer {
   }
 
   computeTransform(maze) {
-    const padX = clamp(this.width * 0.055, 28, 48);
-    const padTop = clamp(this.height * 0.055, 28, 44);
-    const padBottom = clamp(this.height * 0.072, 36, 54);
+    const padX = clamp(this.width * 0.06, 34, 54);
+    const padTop = clamp(this.height * 0.072, 38, 56);
+    const padBottom = clamp(this.height * 0.075, 40, 58);
     const availW = Math.max(100, this.width - padX * 2);
     const availH = Math.max(100, this.height - padTop - padBottom);
 
@@ -216,10 +216,16 @@ export class SketchRenderer {
     const isStart = label === '출발';
     const outerX = isStart ? x1 : x2;
     const outerY = isStart ? y1 : y2;
-    const anchorX =
-      Math.abs(outNx) > 0.7 ? (x1 + x2) * 0.5 : outerX + outNx * labelOffset;
-    const anchorY =
-      Math.abs(outNx) > 0.7 ? outerY - labelOffset * 0.95 : outerY + outNy * labelOffset;
+    const anchorX = clamp(
+      Math.abs(outNx) > 0.7 ? (x1 + x2) * 0.5 : outerX + outNx * labelOffset,
+      24,
+      this.width - 24
+    );
+    const anchorY = clamp(
+      Math.abs(outNx) > 0.7 ? outerY - labelOffset * 0.95 : outerY + outNy * labelOffset,
+      16,
+      this.height - 16
+    );
     ctx.font = `700 ${Math.round(fontSize)}px 'Jua', 'Gaegu', sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -379,30 +385,38 @@ export class SketchRenderer {
   /* ---------- Hand-Drawn Curvy Wall Strokes ---------- */
 
   /**
-   * Stitches connected line walls into smooth chains through degree-2 corners
-   * so blocky 90° stair-steps & corners become lush, hand-drawn sketchbook curves!
+   * Stitches connected INTERIOR line walls into smooth curvy Bézier chains,
+   * while keeping outer silhouette walls crisp and true to the overall shape!
    */
   buildWallChains(walls, limit) {
-    const lineWalls = [];
+    const innerLineWalls = [];
+    const outerWalls = [];
     const arcWalls = [];
 
     for (let i = 0; i < limit; i++) {
       const w = walls[i];
       if (w.type === 'arc') {
         arcWalls.push(w);
+      } else if (w.isOuter) {
+        outerWalls.push(w);
       } else if (w.v1 && w.v2) {
-        lineWalls.push(w);
+        innerLineWalls.push(w);
       } else {
-        // Standalone line wall (e.g. Polar radial spoke)
         arcWalls.push(w);
       }
     }
 
-    // Build vertex adjacency across ALL active line walls to find true T-junctions
+    // Track vertices touching the crisp outer silhouette so interior curves anchor cleanly to it
+    const outerVertexSet = new Set();
+    for (const w of outerWalls) {
+      if (w.v1) outerVertexSet.add(w.v1);
+      if (w.v2) outerVertexSet.add(w.v2);
+    }
+
     const adj = new Map();
     const pos = new Map();
-    for (let i = 0; i < lineWalls.length; i++) {
-      const w = lineWalls[i];
+    for (let i = 0; i < innerLineWalls.length; i++) {
+      const w = innerLineWalls[i];
       if (!adj.has(w.v1)) adj.set(w.v1, []);
       if (!adj.has(w.v2)) adj.set(w.v2, []);
       adj.get(w.v1).push(i);
@@ -412,16 +426,16 @@ export class SketchRenderer {
     }
 
     function isSmoothCorner(vKey) {
+      if (outerVertexSet.has(vKey)) return false;
       const list = adj.get(vKey);
-      if (!list || list.length !== 2) return false;
-      return lineWalls[list[0]].isOuter === lineWalls[list[1]].isOuter;
+      return !!list && list.length === 2;
     }
 
-    const used = new Uint8Array(lineWalls.length);
+    const used = new Uint8Array(innerLineWalls.length);
     const chains = [];
 
     function traceFrom(startWallIdx, startVertex) {
-      const w0 = lineWalls[startWallIdx];
+      const w0 = innerLineWalls[startWallIdx];
       used[startWallIdx] = 1;
       const pts = [pos.get(startVertex)];
       let curV = w0.v1 === startVertex ? w0.v2 : w0.v1;
@@ -432,7 +446,7 @@ export class SketchRenderer {
         const nextIdx = !used[pair[0]] ? pair[0] : !used[pair[1]] ? pair[1] : -1;
         if (nextIdx === -1) break;
         used[nextIdx] = 1;
-        const nw = lineWalls[nextIdx];
+        const nw = innerLineWalls[nextIdx];
         curV = nw.v1 === curV ? nw.v2 : nw.v1;
         pts.push(pos.get(curV));
       }
@@ -440,13 +454,12 @@ export class SketchRenderer {
       const closed = curV === startVertex && pts.length > 3;
       chains.push({
         pts,
-        isOuter: w0.isOuter,
+        isOuter: false,
         seed: w0.seed,
         closed,
       });
     }
 
-    // 1. Start chains from all non-smooth vertices (endpoints & T-junctions)
     for (const [vKey, list] of adj.entries()) {
       if (isSmoothCorner(vKey)) continue;
       for (const wIdx of list) {
@@ -454,12 +467,11 @@ export class SketchRenderer {
       }
     }
 
-    // 2. Remaining unused walls form closed smooth loops
-    for (let i = 0; i < lineWalls.length; i++) {
-      if (!used[i]) traceFrom(i, lineWalls[i].v1);
+    for (let i = 0; i < innerLineWalls.length; i++) {
+      if (!used[i]) traceFrom(i, innerLineWalls[i].v1);
     }
 
-    return { chains, others: arcWalls };
+    return { chains, outerWalls, others: arcWalls };
   }
 
   drawWallsSubset(ctx, maze, count) {
@@ -467,31 +479,39 @@ export class SketchRenderer {
     const outerWidth = clamp(cellPx * 0.125, 2.6, 5.2);
     const innerWidth = clamp(cellPx * 0.092, 1.9, 3.8);
     const wobble = clamp(cellPx * 0.045, 0.7, 2.2);
+    const outerSubtleWobble = clamp(cellPx * 0.014, 0.25, 0.7);
 
     const limit = Math.min(count, maze.walls.length);
-    const { chains, others } = this.buildWallChains(maze.walls, limit);
+    const { chains, outerWalls, others } = this.buildWallChains(maze.walls, limit);
 
     ctx.save();
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
-    // Draw smooth curvy wall chains (Grid & Hex)
+    // 1. Crisp, faithful outer silhouette walls (minimal hand-pen texture, no distortion!)
+    for (const w of outerWalls) {
+      const [x1, y1] = this.worldToScreen(w.x1, w.y1);
+      const [x2, y2] = this.worldToScreen(w.x2, w.y2);
+
+      ctx.strokeStyle = '#2a2623';
+      ctx.lineWidth = outerWidth;
+      this.strokeWobblyLine(ctx, x1, y1, x2, y2, w.seed, outerSubtleWobble);
+
+      ctx.strokeStyle = 'rgba(42, 38, 35, 0.25)';
+      ctx.lineWidth = outerWidth * 0.52;
+      this.strokeWobblyLine(ctx, x1, y1, x2, y2, w.seed ^ 0x9e37, outerSubtleWobble * 1.4);
+    }
+
+    // 2. Smooth, curvy hand-drawn interior path walls!
     for (const chain of chains) {
       const screenPts = chain.pts.map(([wx, wy]) => this.worldToScreen(wx, wy));
-      const lineW = chain.isOuter ? outerWidth : innerWidth;
-      const mainColor = chain.isOuter ? '#2a2623' : '#3d3731';
-      const ghostColor = chain.isOuter
-        ? 'rgba(42, 38, 35, 0.28)'
-        : 'rgba(61, 55, 49, 0.22)';
 
-      // Primary curvy hand-drawn stroke
-      ctx.strokeStyle = mainColor;
-      ctx.lineWidth = lineW;
+      ctx.strokeStyle = '#3d3731';
+      ctx.lineWidth = innerWidth;
       this.strokeCurvyChain(ctx, screenPts, chain.seed, wobble, chain.closed, cellPx);
 
-      // Subtle offset double-sketch stroke for authentic sketchbook pen/pencil texture
-      ctx.strokeStyle = ghostColor;
-      ctx.lineWidth = lineW * 0.55;
+      ctx.strokeStyle = 'rgba(61, 55, 49, 0.22)';
+      ctx.lineWidth = innerWidth * 0.55;
       this.strokeCurvyChain(
         ctx,
         screenPts,
@@ -502,12 +522,12 @@ export class SketchRenderer {
       );
     }
 
-    // Draw Polar arcs & standalone radial spokes with organic hand-drawn wave
+    // 3. Polar arcs & radial spokes (outer circle crisp, inner paths gently curvy)
     for (const w of others) {
       const lineW = w.isOuter ? outerWidth : innerWidth;
       const mainColor = w.isOuter ? '#2a2623' : '#3d3731';
       const ghostColor = w.isOuter
-        ? 'rgba(42, 38, 35, 0.28)'
+        ? 'rgba(42, 38, 35, 0.25)'
         : 'rgba(61, 55, 49, 0.22)';
 
       if (w.type === 'line') {
@@ -524,14 +544,15 @@ export class SketchRenderer {
       } else if (w.type === 'arc') {
         const [cx, cy] = this.worldToScreen(w.cx, w.cy);
         const r = w.r * this.scale;
+        const arcWobble = w.isOuter ? outerSubtleWobble : wobble * 1.25;
 
         ctx.strokeStyle = mainColor;
         ctx.lineWidth = lineW;
-        this.strokeWobblyArc(ctx, cx, cy, r, w.a0, w.a1, w.seed, wobble * 1.2);
+        this.strokeWobblyArc(ctx, cx, cy, r, w.a0, w.a1, w.seed, arcWobble);
 
         ctx.strokeStyle = ghostColor;
         ctx.lineWidth = lineW * 0.55;
-        this.strokeWobblyArc(ctx, cx, cy, r, w.a0, w.a1, w.seed ^ 0x9e37, wobble * 1.7);
+        this.strokeWobblyArc(ctx, cx, cy, r, w.a0, w.a1, w.seed ^ 0x9e37, arcWobble * 1.5);
       }
     }
 
