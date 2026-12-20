@@ -1,6 +1,6 @@
 import { createRng } from './prng.js';
 import { getShapeById } from './shapes.js';
-import { drawIslandArt } from './island-art.js';
+import { ISLAND_TINT, drawDeadEndDoodle, drawIslandArt } from './island-art.js';
 
 /**
  * Sketchbook Hand-Drawn Canvas Renderer
@@ -148,9 +148,19 @@ export class SketchRenderer {
     const shape = getShapeById(maze.shapeId);
     this.drawCornerDoodles(ctx, shape, maze.seed);
     this.drawShapeWash(ctx, maze, shape);
+    this.drawDeadEndDoodles(ctx, maze);
     this.drawWallsSubset(ctx, maze, maze.walls.length);
     this.drawGateMarkers(ctx, maze);
     this.mazeCacheValid = true;
+  }
+
+  drawDeadEndDoodles(ctx, maze) {
+    if (!maze.deadEndDoodles || maze.deadEndDoodles.length === 0) return;
+    const r = clamp(maze.cellSize * this.scale * 0.28, 5, 13);
+    for (const d of maze.deadEndDoodles) {
+      const [sx, sy] = this.worldToScreen(d.cx, d.cy);
+      drawDeadEndDoodle(ctx, d.kind, sx, sy, r);
+    }
   }
 
   /**
@@ -270,19 +280,21 @@ export class SketchRenderer {
       }
     }
 
-    // Subtle warm paper highlight inside carved-out Character Island pockets
+    // Soft theme-matched watercolor wash inside organic Character Island pockets (blends naturally into paper!)
     if (maze.islands && maze.islands.length > 0) {
-      ctx.fillStyle = '#fffdf7';
       for (const isl of maze.islands) {
-        if (isl.polygon && isl.polygon.length >= 3) {
-          ctx.beginPath();
-          for (let k = 0; k < isl.polygon.length; k++) {
-            const [vx, vy] = this.worldToScreen(isl.polygon[k][0], isl.polygon[k][1]);
-            if (k === 0) ctx.moveTo(vx, vy);
-            else ctx.lineTo(vx, vy);
+        ctx.fillStyle = ISLAND_TINT[isl.type] || 'rgba(246, 195, 67, 0.09)';
+        if (isl.cellQuads && isl.cellQuads.length > 0) {
+          for (const q of isl.cellQuads) {
+            ctx.beginPath();
+            for (let k = 0; k < q.length; k++) {
+              const [vx, vy] = this.worldToScreen(q[k][0], q[k][1]);
+              if (k === 0) ctx.moveTo(vx, vy);
+              else ctx.lineTo(vx, vy);
+            }
+            ctx.closePath();
+            ctx.fill();
           }
-          ctx.closePath();
-          ctx.fill();
         } else if (isl.circleRadius) {
           const [cx, cy] = this.worldToScreen(isl.cx, isl.cy);
           ctx.beginPath();
@@ -870,7 +882,10 @@ export class SketchRenderer {
         }
       }
 
-      drawIslandArt(ctx, isl.type, sx, sy, boxW, boxH, wiggle);
+      const lobeScreen = (isl.lobeCenters || []).map(([lx, ly]) =>
+        this.worldToScreen(lx, ly)
+      );
+      drawIslandArt(ctx, isl, sx, sy, boxW, boxH, wiggle, lobeScreen);
     }
 
     // Draw floating Korean speech bubbles on top of everything!

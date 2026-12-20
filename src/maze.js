@@ -1,6 +1,6 @@
 import { createRng, hashInts } from './prng.js';
 import { getDifficultyById, getShapeById, isInsideShape } from './shapes.js';
-import { ISLAND_SPEECH, pickIslandTypes } from './island-art.js';
+import { DEAD_END_DOODLES, ISLAND_SPEECH, pickIslandTypes } from './island-art.js';
 
 /**
  * Unified Graph-Based Procedural Maze Generator
@@ -41,6 +41,16 @@ export function generateMaze(shapeId, difficultyId, seed) {
 
   const solutionPath = findShortestPath(raw.cells, startId, goalId);
 
+  // Pick a few well-spaced dead-end cells for tiny airy sketchbook doodles (flowers, stars, mushrooms...)
+  const deadEndDoodles = pickDeadEndDoodles(
+    raw.cells,
+    startId,
+    goalId,
+    raw.cellSize,
+    diff.id,
+    rng
+  );
+
   // Build final visible walls list (opening one outer doorway at Start and one at Goal!)
   const { walls, startGate, goalGate } = raw.buildWalls(startId, goalId);
 
@@ -59,6 +69,7 @@ export function generateMaze(shapeId, difficultyId, seed) {
     cells: raw.cells,
     walls: orderedWalls,
     islands: raw.islands || [],
+    deadEndDoodles,
     startId,
     goalId,
     startGate,
@@ -68,6 +79,34 @@ export function generateMaze(shapeId, difficultyId, seed) {
     bounds: raw.bounds,
     cellSize: raw.cellSize,
   };
+}
+
+function pickDeadEndDoodles(cells, startId, goalId, cellSize, diffId, rng) {
+  const maxCount = diffId === 'easy' ? 3 : diffId === 'normal' ? 5 : diffId === 'hard' ? 7 : 9;
+  const deadEnds = cells.filter(
+    (c) => c.open.size === 1 && c.id !== startId && c.id !== goalId
+  );
+
+  // Shuffle deterministically
+  for (let i = deadEnds.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [deadEnds[i], deadEnds[j]] = [deadEnds[j], deadEnds[i]];
+  }
+
+  const chosen = [];
+  const minDist = cellSize * 2.4;
+  for (const c of deadEnds) {
+    if (chosen.length >= maxCount) break;
+    const tooClose = chosen.some((p) => Math.hypot(c.cx - p.cx, c.cy - p.cy) < minDist);
+    if (tooClose) continue;
+    chosen.push({
+      cellId: c.id,
+      cx: c.cx,
+      cy: c.cy,
+      kind: DEAD_END_DOODLES[Math.floor(rng() * DEAD_END_DOODLES.length)],
+    });
+  }
+  return chosen;
 }
 
 /**
@@ -438,35 +477,62 @@ function buildGridTopology(shape, diff, seed) {
     )
     .map((c) => c.id);
 
-  // Build final Island descriptors (with warped polygon contour & adjacent playable cells!)
+  // Build final Organic Polyomino Island descriptors (with warped quads, main 2x2 core, extra lobe centers & adjacent playable cells!)
   const islands = rawIslands.map((isl, idx) => {
     const type = islandTypes[idx % islandTypes.length] || 'cloud';
-    const outline = [];
-    // Trace clockwise perimeter corners of rectangle [c0..c0+w, r0..r0+h]
-    for (let c = isl.c0; c <= isl.c0 + isl.w; c++) outline.push(warpVertex(c, isl.r0));
-    for (let r = isl.r0 + 1; r <= isl.r0 + isl.h; r++) outline.push(warpVertex(isl.c0 + isl.w, r));
-    for (let c = isl.c0 + isl.w - 1; c >= isl.c0; c--) outline.push(warpVertex(c, isl.r0 + isl.h));
-    for (let r = isl.r0 + isl.h - 1; r > isl.r0; r--) outline.push(warpVertex(isl.c0, r));
 
-    let minIX = Infinity,
-      maxIX = -Infinity,
-      minIY = Infinity,
-      maxIY = -Infinity;
-    for (const [px, py] of outline) {
-      if (px < minIX) minIX = px;
-      if (px > maxIX) maxIX = px;
-      if (py < minIY) minIY = py;
-      if (py > maxIY) maxIY = py;
+    // Core 2x2 bounding box for main character artwork
+    const coreCorners = [
+      warpVertex(isl.coreC, isl.coreR),
+      warpVertex(isl.coreC + 2, isl.coreR),
+      warpVertex(isl.coreC + 2, isl.coreR + 2),
+      warpVertex(isl.coreC, isl.coreR + 2),
+    ];
+    let minCX = Infinity,
+      maxCX = -Infinity,
+      minCY = Infinity,
+      maxCY = -Infinity;
+    for (const [px, py] of coreCorners) {
+      if (px < minCX) minCX = px;
+      if (px > maxCX) maxCX = px;
+      if (py < minCY) minCY = py;
+      if (py > maxCY) maxCY = py;
     }
 
+    // All cell quads inside this organic blob (for soft seamless watercolor wash)
+    const cellQuads = [];
+    const lobeCenters = [];
     const adjSet = new Set();
-    for (let r = isl.r0 - 1; r <= isl.r0 + isl.h; r++) {
-      for (let c = isl.c0 - 1; c <= isl.c0 + isl.w; c++) {
-        if (r >= 0 && r < rows && c >= 0 && c < cols && idGrid[r][c] !== -1) {
-          // Only 4-adjacent (not diagonal) so speech bubbles trigger when right beside the character
-          const inRow = r >= isl.r0 && r < isl.r0 + isl.h;
-          const inCol = c >= isl.c0 && c < isl.c0 + isl.w;
-          if (inRow || inCol) adjSet.add(idGrid[r][c]);
+    const dirs4 = [
+      [-1, 0],
+      [1, 0],
+      [0, -1],
+      [0, 1],
+    ];
+
+    for (const [r, c] of isl.cells) {
+      const q = [
+        warpVertex(c, r),
+        warpVertex(c + 1, r),
+        warpVertex(c + 1, r + 1),
+        warpVertex(c, r + 1),
+      ];
+      cellQuads.push(q);
+
+      const isCore =
+        r >= isl.coreR && r < isl.coreR + 2 && c >= isl.coreC && c < isl.coreC + 2;
+      if (!isCore) {
+        lobeCenters.push([
+          (q[0][0] + q[1][0] + q[2][0] + q[3][0]) * 0.25,
+          (q[0][1] + q[1][1] + q[2][1] + q[3][1]) * 0.25,
+        ]);
+      }
+
+      for (const [dr, dc] of dirs4) {
+        const nr = r + dr;
+        const nc = c + dc;
+        if (nr >= 0 && nr < rows && nc >= 0 && nc < cols && idGrid[nr][nc] !== -1) {
+          adjSet.add(idGrid[nr][nc]);
         }
       }
     }
@@ -475,11 +541,12 @@ function buildGridTopology(shape, diff, seed) {
       id: idx,
       type,
       speech: ISLAND_SPEECH[type] || '힘내!',
-      cx: (minIX + maxIX) * 0.5,
-      cy: (minIY + maxIY) * 0.5,
-      width: maxIX - minIX,
-      height: maxIY - minIY,
-      polygon: outline,
+      cx: (minCX + maxCX) * 0.5,
+      cy: (minCY + maxCY) * 0.5,
+      width: maxCX - minCX,
+      height: maxCY - minCY,
+      cellQuads,
+      lobeCenters,
       adjacentCellIds: adjSet,
     };
   });
@@ -566,77 +633,122 @@ function buildGridTopology(shape, diff, seed) {
 
 function carveGridIslands(activeGrid, rows, cols, targetCount, diffId, rng) {
   const placed = [];
-  const sizes =
-    diffId === 'easy'
-      ? [[2, 2]]
-      : [
-          [3, 2],
-          [2, 3],
-          [2, 2],
-        ];
+  const maxExtraLobes = diffId === 'easy' ? 1 : diffId === 'normal' ? 2 : 3;
+
+  function canCarveCell(r, c, currentBlobSet) {
+    if (r < 1 || r >= rows - 1 || c < 1 || c >= cols - 1) return false;
+    if (!activeGrid[r][c]) return false;
+    // Keep 1-cell active corridor ring around the blob (cells already in THIS blob are fine!)
+    for (let dr = -1; dr <= 1; dr++) {
+      for (let dc = -1; dc <= 1; dc++) {
+        const nr = r + dr;
+        const nc = c + dc;
+        if (!activeGrid[nr][nc] && !currentBlobSet.has(`${nr},${nc}`)) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
 
   for (let attempt = 0; attempt < targetCount; attempt++) {
     const candidates = [];
-    for (const [w, h] of sizes) {
-      for (let r0 = 1; r0 <= rows - h - 1; r0++) {
-        for (let c0 = 1; c0 <= cols - w - 1; c0++) {
-          // Require full 1-cell active ring around the island so corridors wrap cleanly
-          let ok = true;
-          for (let r = r0 - 1; r <= r0 + h && ok; r++) {
-            for (let c = c0 - 1; c <= c0 + w; c++) {
-              if (!activeGrid[r][c]) {
-                ok = false;
-                break;
-              }
-            }
-          }
-          if (!ok) continue;
-
-          // Keep nice visual spacing from already-placed islands
-          const cx = c0 + w * 0.5;
-          const cy = r0 + h * 0.5;
-          let tooClose = false;
-          for (const p of placed) {
-            const pcx = p.c0 + p.w * 0.5;
-            const pcy = p.r0 + p.h * 0.5;
-            if (Math.hypot(cx - pcx, cy - pcy) < Math.max(w, h) + 2.2) {
-              tooClose = true;
+    for (let r0 = 1; r0 <= rows - 3; r0++) {
+      for (let c0 = 1; c0 <= cols - 3; c0++) {
+        // Require full 1-cell active ring around the 2x2 core
+        let ok = true;
+        for (let r = r0 - 1; r <= r0 + 2 && ok; r++) {
+          for (let c = c0 - 1; c <= c0 + 2; c++) {
+            if (!activeGrid[r][c]) {
+              ok = false;
               break;
             }
           }
-          if (!tooClose) candidates.push({ r0, c0, w, h });
         }
+        if (!ok) continue;
+
+        const cx = c0 + 1;
+        const cy = r0 + 1;
+        let tooClose = false;
+        for (const p of placed) {
+          if (Math.hypot(cx - (p.coreC + 1), cy - (p.coreR + 1)) < 4.5) {
+            tooClose = true;
+            break;
+          }
+        }
+        if (!tooClose) candidates.push({ r0, c0 });
       }
     }
 
     if (candidates.length === 0) break;
 
-    // Shuffle candidates and pick the first one that preserves 100% single-component connectivity
     for (let i = candidates.length - 1; i > 0; i--) {
       const j = Math.floor(rng() * (i + 1));
       [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
     }
 
-    let chosen = null;
+    let chosenCore = null;
     const maxCheck = Math.min(candidates.length, 24);
     for (let i = 0; i < maxCheck; i++) {
       const cand = candidates[i];
-      // Tentatively carve
-      for (let r = cand.r0; r < cand.r0 + cand.h; r++) {
-        for (let c = cand.c0; c < cand.c0 + cand.w; c++) activeGrid[r][c] = 0;
+      for (let r = cand.r0; r < cand.r0 + 2; r++) {
+        for (let c = cand.c0; c < cand.c0 + 2; c++) activeGrid[r][c] = 0;
       }
       if (isGridConnected(activeGrid, rows, cols)) {
-        chosen = cand;
+        chosenCore = cand;
         break;
       }
-      // Restore if it would split the maze
-      for (let r = cand.r0; r < cand.r0 + cand.h; r++) {
-        for (let c = cand.c0; c < cand.c0 + cand.w; c++) activeGrid[r][c] = 1;
+      for (let r = cand.r0; r < cand.r0 + 2; r++) {
+        for (let c = cand.c0; c < cand.c0 + 2; c++) activeGrid[r][c] = 1;
       }
     }
 
-    if (!chosen) break;
-    placed.push(chosen);
+    if (!chosenCore) break;
+
+    // Organically grow 1..maxExtraLobes asymmetric lobe cells so the pocket is NEVER a rigid box!
+    const blobCells = [
+      [chosenCore.r0, chosenCore.c0],
+      [chosenCore.r0, chosenCore.c0 + 1],
+      [chosenCore.r0 + 1, chosenCore.c0],
+      [chosenCore.r0 + 1, chosenCore.c0 + 1],
+    ];
+    const blobSet = new Set(blobCells.map(([r, c]) => `${r},${c}`));
+    const desiredLobes = 1 + Math.floor(rng() * maxExtraLobes);
+    const dirs4 = [
+      [-1, 0],
+      [1, 0],
+      [0, -1],
+      [0, 1],
+    ];
+
+    for (let l = 0; l < desiredLobes; l++) {
+      const frontier = [];
+      for (const [r, c] of blobCells) {
+        for (const [dr, dc] of dirs4) {
+          const nr = r + dr;
+          const nc = c + dc;
+          const k = `${nr},${nc}`;
+          if (!blobSet.has(k) && canCarveCell(nr, nc, blobSet)) {
+            frontier.push([nr, nc]);
+          }
+        }
+      }
+      if (frontier.length === 0) break;
+      // Pick a random valid lobe cell that keeps the maze 100% connected
+      for (let tries = 0; tries < 6 && frontier.length > 0; tries++) {
+        const pickIdx = Math.floor(rng() * frontier.length);
+        const [lr, lc] = frontier.splice(pickIdx, 1)[0];
+        activeGrid[lr][lc] = 0;
+        if (isGridConnected(activeGrid, rows, cols)) {
+          blobCells.push([lr, lc]);
+          blobSet.add(`${lr},${lc}`);
+          break;
+        }
+        activeGrid[lr][lc] = 1;
+      }
+    }
+
+    placed.push({ coreR: chosenCore.r0, coreC: chosenCore.c0, cells: blobCells });
   }
 
   return placed;
