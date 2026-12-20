@@ -35,51 +35,13 @@ export function generateMaze(shapeId, difficultyId, seed) {
   // Carve spanning tree using Growing Tree algorithm
   carveGrowingTree(raw.cells, rng, diff.newestWeight);
 
-  // Pick Start and Goal for maximum fun & path length
-  let startId;
-  let goalId;
-  if (shape.topology === 'polar') {
-    // Goal at cozy center cell 0, Start at farthest outer-ring cell
-    goalId = 0;
-    const distFromCenter = bfsDistances(raw.cells, goalId);
-    let bestId = raw.outerRingIds[0];
-    let bestDist = -1;
-    for (const cid of raw.outerRingIds) {
-      if (distFromCenter[cid] > bestDist) {
-        bestDist = distFromCenter[cid];
-        bestId = cid;
-      }
-    }
-    startId = bestId;
-  } else {
-    // 2-pass BFS tree diameter: guarantees longest possible Start -> Goal path inside the shape!
-    const firstNode = raw.cells[0].id;
-    const d1 = bfsDistances(raw.cells, firstNode);
-    let farA = firstNode;
-    for (const c of raw.cells) {
-      if (d1[c.id] > d1[farA]) farA = c.id;
-    }
-    const d2 = bfsDistances(raw.cells, farA);
-    let farB = farA;
-    for (const c of raw.cells) {
-      if (d2[c.id] > d2[farB]) farB = c.id;
-    }
-    // Orient Start on the left/bottom or top consistently for visual appeal
-    const cellA = raw.cells[farA];
-    const cellB = raw.cells[farB];
-    if (cellA.cx <= cellB.cx) {
-      startId = farA;
-      goalId = farB;
-    } else {
-      startId = farB;
-      goalId = farA;
-    }
-  }
+  // Pick Start (outer top-left) and Goal (outer bottom-right) with maximum maze path length!
+  const { startId, goalId } = pickOuterStartAndGoal(raw.cells, raw.boundaryIds, raw.bounds);
 
   const solutionPath = findShortestPath(raw.cells, startId, goalId);
 
-  // Build final visible walls list (only closed edges + outer boundaries)
-  const walls = raw.buildWalls();
+  // Build final visible walls list (opening one outer doorway at Start and one at Goal!)
+  const { walls, startGate, goalGate } = raw.buildWalls(startId, goalId);
 
   // Order walls nicely for the live "parent sketching the maze" animation:
   // Outer outline walls draw first, then interior walls sweep gently across!
@@ -97,10 +59,88 @@ export function generateMaze(shapeId, difficultyId, seed) {
     walls: orderedWalls,
     startId,
     goalId,
+    startGate,
+    goalGate,
     solutionPath,
     cellByPoint: raw.cellByPoint,
     bounds: raw.bounds,
     cellSize: raw.cellSize,
+  };
+}
+
+/**
+ * Picks Start on the outer top-left edge and Goal on the outer bottom-right edge,
+ * choosing the pair with the longest winding maze path between them.
+ */
+function pickOuterStartAndGoal(cells, boundaryIds, bounds) {
+  const w = Math.max(1e-6, bounds.width);
+  const h = Math.max(1e-6, bounds.height);
+
+  const scored = boundaryIds.map((id) => {
+    const c = cells[id];
+    const nx = (c.cx - bounds.minX) / w;
+    const ny = (c.cy - bounds.minY) / h;
+    return {
+      id,
+      // Smaller = closer to top-left (0, 0)
+      tlDist: nx + ny,
+      // Smaller = closer to bottom-right (1, 1)
+      brDist: (1 - nx) + (1 - ny),
+    };
+  });
+
+  const k = Math.max(3, Math.min(6, Math.ceil(boundaryIds.length * 0.08)));
+  const tlCandidates = [...scored].sort((a, b) => a.tlDist - b.tlDist).slice(0, k);
+  const brCandidates = [...scored].sort((a, b) => a.brDist - b.brDist).slice(0, k);
+
+  let bestStart = tlCandidates[0].id;
+  let bestGoal = brCandidates[0].id;
+  let bestScore = -Infinity;
+
+  for (const s of tlCandidates) {
+    const dists = bfsDistances(cells, s.id);
+    for (const g of brCandidates) {
+      if (s.id === g.id) continue;
+      const pathLen = dists[g.id];
+      // Strongly prefer long maze paths while gently rewarding crisp outer corners
+      const cornerBonus = -(s.tlDist + g.brDist) * 2.5;
+      const score = pathLen + cornerBonus;
+      if (score > bestScore) {
+        bestScore = score;
+        bestStart = s.id;
+        bestGoal = g.id;
+      }
+    }
+  }
+
+  return { startId: bestStart, goalId: bestGoal };
+}
+
+/**
+ * Given a list of candidate outer walls for a gate cell, removes the single wall
+ * facing most closely toward preferredDir [dx, dy] and returns its gate metadata.
+ */
+function openBestOuterGate(walls, gateCellId, preferredDir) {
+  let bestIdx = -1;
+  let bestDot = -Infinity;
+
+  for (let i = 0; i < walls.length; i++) {
+    const w = walls[i];
+    if (!w.isOuter || w.cellId !== gateCellId) continue;
+    const dot = w.outNx * preferredDir[0] + w.outNy * preferredDir[1];
+    if (dot > bestDot) {
+      bestDot = dot;
+      bestIdx = i;
+    }
+  }
+
+  if (bestIdx === -1) return null;
+  const [removed] = walls.splice(bestIdx, 1);
+  return {
+    x: removed.midX,
+    y: removed.midY,
+    nx: removed.outNx,
+    ny: removed.outNy,
   };
 }
 
@@ -283,11 +323,13 @@ function buildGridTopology(shape, diff, seed) {
     return -1;
   }
 
-  function buildWalls() {
+  const boundaryIds = cells.filter((c) => c.neighbors.length < 4).map((c) => c.id);
+
+  function buildWalls(startId, goalId) {
     const walls = [];
     const seen = new Set();
 
-    function addWall(x1, y1, x2, y2, isOuter) {
+    function addWall(x1, y1, x2, y2, isOuter, cellId = -1, outNx = 0, outNy = 0) {
       const key =
         x1 < x2 || (x1 === x2 && y1 < y2)
           ? `${x1},${y1}-${x2},${y2}`
@@ -301,6 +343,11 @@ function buildGridTopology(shape, diff, seed) {
         x2,
         y2,
         isOuter,
+        cellId,
+        midX: (x1 + x2) * 0.5,
+        midY: (y1 + y2) * 0.5,
+        outNx,
+        outNy,
         seed: hashInts(Math.round(x1 * 17 + y1 * 31), Math.round(x2 * 13 + y2 * 29), seed),
         sortKey: (y1 + y2) * 0.5 + (x1 + x2) * 0.15,
       });
@@ -315,29 +362,31 @@ function buildGridTopology(shape, diff, seed) {
 
       // Top
       const topId = r > 0 ? idGrid[r - 1][c] : -1;
-      if (topId === -1) addWall(x0, y0, x1, y0, true);
+      if (topId === -1) addWall(x0, y0, x1, y0, true, cell.id, 0, -1);
       else if (!cell.open.has(topId)) addWall(x0, y0, x1, y0, false);
 
       // Bottom
       const botId = r < rows - 1 ? idGrid[r + 1][c] : -1;
-      if (botId === -1) addWall(x0, y1, x1, y1, true);
+      if (botId === -1) addWall(x0, y1, x1, y1, true, cell.id, 0, 1);
       else if (!cell.open.has(botId)) addWall(x0, y1, x1, y1, false);
 
       // Left
       const leftId = c > 0 ? idGrid[r][c - 1] : -1;
-      if (leftId === -1) addWall(x0, y0, x0, y1, true);
+      if (leftId === -1) addWall(x0, y0, x0, y1, true, cell.id, -1, 0);
       else if (!cell.open.has(leftId)) addWall(x0, y0, x0, y1, false);
 
       // Right
       const rightId = c < cols - 1 ? idGrid[r][c + 1] : -1;
-      if (rightId === -1) addWall(x1, y0, x1, y1, true);
+      if (rightId === -1) addWall(x1, y0, x1, y1, true, cell.id, 1, 0);
       else if (!cell.open.has(rightId)) addWall(x1, y0, x1, y1, false);
     }
 
-    return walls;
+    const startGate = openBestOuterGate(walls, startId, [-0.78, -0.62]);
+    const goalGate = openBestOuterGate(walls, goalId, [0.78, 0.62]);
+    return { walls, startGate, goalGate };
   }
 
-  return { cells, bounds, cellSize, cellByPoint, buildWalls };
+  return { cells, bounds, cellSize, cellByPoint, buildWalls, boundaryIds };
 }
 
 function keepLargestComponent(grid, rows, cols) {
@@ -488,7 +537,7 @@ function buildPolarTopology(diff, seed) {
     return ringStartId[r] + sector;
   }
 
-  function buildWalls() {
+  function buildWalls(startId, goalId) {
     const walls = [];
 
     for (let r = 1; r < numRings; r++) {
@@ -537,6 +586,9 @@ function buildPolarTopology(diff, seed) {
 
         // Outermost boundary circle wall
         if (r === numRings - 1) {
+          const aMid = (cell.a0 + cell.a1) * 0.5;
+          const outNx = Math.cos(aMid);
+          const outNy = Math.sin(aMid);
           walls.push({
             type: 'arc',
             cx: 0,
@@ -545,6 +597,11 @@ function buildPolarTopology(diff, seed) {
             a0: cell.a0,
             a1: cell.a1,
             isOuter: true,
+            cellId: cell.id,
+            midX: outNx * outerR,
+            midY: outNy * outerR,
+            outNx,
+            outNy,
             seed: hashInts(r * 101 + i, 3, seed),
             sortKey: -1,
           });
@@ -552,10 +609,19 @@ function buildPolarTopology(diff, seed) {
       }
     }
 
-    return walls;
+    const startGate = openBestOuterGate(walls, startId, [-0.71, -0.71]);
+    const goalGate = openBestOuterGate(walls, goalId, [0.71, 0.71]);
+    return { walls, startGate, goalGate };
   }
 
-  return { cells, bounds, cellSize: ringWidth, cellByPoint, buildWalls, outerRingIds };
+  return {
+    cells,
+    bounds,
+    cellSize: ringWidth,
+    cellByPoint,
+    buildWalls,
+    boundaryIds: outerRingIds,
+  };
 }
 
 /* ---------- 3. Hexagonal Honeycomb Topology ---------- */
@@ -658,7 +724,9 @@ function buildHexTopology(diff, seed) {
     return id !== undefined ? id : -1;
   }
 
-  function buildWalls() {
+  const boundaryIds = cells.filter((c) => c.neighbors.length < 6).map((c) => c.id);
+
+  function buildWalls(startId, goalId) {
     const walls = [];
     const seen = new Set();
 
@@ -677,6 +745,9 @@ function buildHexTopology(diff, seed) {
 
         const [x1, y1] = hexVertex(cell.cx, cell.cy, size, d);
         const [x2, y2] = hexVertex(cell.cx, cell.cy, size, (d + 1) % 6);
+        const midX = (x1 + x2) * 0.5;
+        const midY = (y1 + y2) * 0.5;
+        const outLen = Math.hypot(midX - cell.cx, midY - cell.cy) || 1;
         walls.push({
           type: 'line',
           x1,
@@ -684,14 +755,21 @@ function buildHexTopology(diff, seed) {
           x2,
           y2,
           isOuter,
+          cellId: isOuter ? cell.id : -1,
+          midX,
+          midY,
+          outNx: (midX - cell.cx) / outLen,
+          outNy: (midY - cell.cy) / outLen,
           seed: hashInts(cell.id * 11 + d, isOuter ? 99 : nbId, seed),
           sortKey: (y1 + y2) * 0.5 + (x1 + x2) * 0.15,
         });
       }
     }
 
-    return walls;
+    const startGate = openBestOuterGate(walls, startId, [-0.71, -0.71]);
+    const goalGate = openBestOuterGate(walls, goalId, [0.71, 0.71]);
+    return { walls, startGate, goalGate };
   }
 
-  return { cells, bounds, cellSize: size * sqrt3, cellByPoint, buildWalls };
+  return { cells, bounds, cellSize: size * sqrt3, cellByPoint, buildWalls, boundaryIds };
 }

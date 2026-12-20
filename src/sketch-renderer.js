@@ -48,9 +48,9 @@ export class SketchRenderer {
   }
 
   computeTransform(maze) {
-    const padX = Math.max(26, this.width * 0.07);
-    const padTop = Math.max(24, this.height * 0.065);
-    const padBottom = Math.max(38, this.height * 0.095);
+    const padX = Math.max(42, this.width * 0.085);
+    const padTop = Math.max(34, this.height * 0.075);
+    const padBottom = Math.max(44, this.height * 0.105);
     const availW = Math.max(100, this.width - padX * 2);
     const availH = Math.max(100, this.height - padTop - padBottom);
 
@@ -148,7 +148,83 @@ export class SketchRenderer {
     this.drawCornerDoodles(ctx, shape, maze.seed);
     this.drawShapeWash(ctx, maze, shape);
     this.drawWallsSubset(ctx, maze, maze.walls.length);
+    this.drawGateMarkers(ctx, maze);
     this.mazeCacheValid = true;
+  }
+
+  /**
+   * Draws cute hand-drawn sketchbook entrance/exit arrows right outside the open doorways.
+   */
+  drawGateMarkers(ctx, maze) {
+    const cellPx = maze.cellSize * this.scale;
+    const arrowLen = clamp(cellPx * 0.48, 12, 24);
+    const gap = clamp(cellPx * 0.16, 4, 9);
+
+    if (maze.startGate) {
+      const { x, y, nx, ny } = maze.startGate;
+      const [gx, gy] = this.worldToScreen(x, y);
+      // Arrow outside pointing IN toward doorway
+      const fromX = gx + nx * (gap + arrowLen);
+      const fromY = gy + ny * (gap + arrowLen);
+      const toX = gx + nx * gap;
+      const toY = gy + ny * gap;
+      this.drawSketchArrow(ctx, fromX, fromY, toX, toY, '#2e9e5b', '출발', nx, ny, cellPx);
+    }
+
+    if (maze.goalGate) {
+      const { x, y, nx, ny } = maze.goalGate;
+      const [gx, gy] = this.worldToScreen(x, y);
+      // Arrow outside pointing OUT away from doorway
+      const fromX = gx + nx * gap;
+      const fromY = gy + ny * gap;
+      const toX = gx + nx * (gap + arrowLen);
+      const toY = gy + ny * (gap + arrowLen);
+      this.drawSketchArrow(ctx, fromX, fromY, toX, toY, '#e67e22', '도착', nx, ny, cellPx);
+    }
+  }
+
+  drawSketchArrow(ctx, x1, y1, x2, y2, color, label, outNx, outNy, cellPx) {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const ang = Math.atan2(dy, dx);
+    const headLen = clamp(cellPx * 0.22, 6, 11);
+
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = clamp(cellPx * 0.085, 2.2, 3.6);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    // Shaft
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+
+    // Arrowhead
+    ctx.beginPath();
+    ctx.moveTo(x2, y2);
+    ctx.lineTo(x2 - headLen * Math.cos(ang - 0.55), y2 - headLen * Math.sin(ang - 0.55));
+    ctx.moveTo(x2, y2);
+    ctx.lineTo(x2 - headLen * Math.cos(ang + 0.55), y2 - headLen * Math.sin(ang + 0.55));
+    ctx.stroke();
+
+    // Cute tiny handwritten label cleanly outside the arrow without ever overlapping the shaft
+    const fontSize = clamp(cellPx * 0.34, 11, 15);
+    const labelOffset = fontSize * 0.95;
+    const isStart = label === '출발';
+    const outerX = isStart ? x1 : x2;
+    const outerY = isStart ? y1 : y2;
+    const anchorX =
+      Math.abs(outNx) > 0.7 ? (x1 + x2) * 0.5 : outerX + outNx * labelOffset;
+    const anchorY =
+      Math.abs(outNx) > 0.7 ? outerY - labelOffset * 0.95 : outerY + outNy * labelOffset;
+    ctx.font = `700 ${Math.round(fontSize)}px 'Jua', 'Gaegu', sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, anchorX, anchorY);
+    ctx.restore();
   }
 
   drawShapeWash(ctx, maze, shape) {
