@@ -1,5 +1,6 @@
 import { createRng, hashInts } from './prng.js';
 import { getDifficultyById, getShapeById, isInsideShape } from './shapes.js';
+import { ISLAND_SPEECH, pickIslandTypes } from './island-art.js';
 
 /**
  * Unified Graph-Based Procedural Maze Generator
@@ -57,6 +58,7 @@ export function generateMaze(shapeId, difficultyId, seed) {
     topology: shape.topology,
     cells: raw.cells,
     walls: orderedWalls,
+    islands: raw.islands || [],
     startId,
     goalId,
     startGate,
@@ -254,19 +256,28 @@ function buildGridTopology(shape, diff, seed) {
   // Keep ONLY the largest 4-connected component so zero unreachable islands exist
   keepLargestComponent(activeGrid, rows, cols);
 
+  // Preserve original outer shape mask BEFORE carving interior character islands
+  const shapeMask = activeGrid.map((row) => Uint8Array.from(row));
+
+  // Carve 1~4 interior "Character Islands" (Mazeverse-inspired picture pockets inside the maze!)
+  const islandRng = createRng(seed ^ 0x9b31);
+  const targetIslands =
+    diff.id === 'easy' ? 1 : diff.id === 'normal' ? 2 : diff.id === 'hard' ? 3 : 4;
+  const rawIslands = carveGridIslands(activeGrid, rows, cols, targetIslands, diff.id, islandRng);
+  const islandTypes = pickIslandTypes(shape.id, rawIslands.length, islandRng);
+
   // Keep outer silhouette vertices crisp & true to shape; warp ONLY interior vertices for curvy paths!
-  function isActiveCell(r, c) {
-    return r >= 0 && r < rows && c >= 0 && c < cols && activeGrid[r][c] === 1;
+  function isShapeCell(r, c) {
+    return r >= 0 && r < rows && c >= 0 && c < cols && shapeMask[r][c] === 1;
   }
 
   function isOuterCorner(c, r) {
-    // A grid corner (c, r) is shared by cells (r-1,c-1), (r-1,c), (r,c-1), (r,c).
-    // If all 4 surrounding cells are active, it is strictly an interior vertex!
+    // True outer silhouette corners stay crisp; interior & island corners flow smoothly!
     return !(
-      isActiveCell(r - 1, c - 1) &&
-      isActiveCell(r - 1, c) &&
-      isActiveCell(r, c - 1) &&
-      isActiveCell(r, c)
+      isShapeCell(r - 1, c - 1) &&
+      isShapeCell(r - 1, c) &&
+      isShapeCell(r, c - 1) &&
+      isShapeCell(r, c)
     );
   }
 
@@ -416,7 +427,62 @@ function buildGridTopology(shape, diff, seed) {
     return nearestId;
   }
 
-  const boundaryIds = cells.filter((c) => c.neighbors.length < 4).map((c) => c.id);
+  // Boundary cells for Start/Goal = ONLY cells on the true outer silhouette (never interior island edges!)
+  const boundaryIds = cells
+    .filter(
+      (cell) =>
+        !isShapeCell(cell.row - 1, cell.col) ||
+        !isShapeCell(cell.row + 1, cell.col) ||
+        !isShapeCell(cell.row, cell.col - 1) ||
+        !isShapeCell(cell.row, cell.col + 1)
+    )
+    .map((c) => c.id);
+
+  // Build final Island descriptors (with warped polygon contour & adjacent playable cells!)
+  const islands = rawIslands.map((isl, idx) => {
+    const type = islandTypes[idx % islandTypes.length] || 'cloud';
+    const outline = [];
+    // Trace clockwise perimeter corners of rectangle [c0..c0+w, r0..r0+h]
+    for (let c = isl.c0; c <= isl.c0 + isl.w; c++) outline.push(warpVertex(c, isl.r0));
+    for (let r = isl.r0 + 1; r <= isl.r0 + isl.h; r++) outline.push(warpVertex(isl.c0 + isl.w, r));
+    for (let c = isl.c0 + isl.w - 1; c >= isl.c0; c--) outline.push(warpVertex(c, isl.r0 + isl.h));
+    for (let r = isl.r0 + isl.h - 1; r > isl.r0; r--) outline.push(warpVertex(isl.c0, r));
+
+    let minIX = Infinity,
+      maxIX = -Infinity,
+      minIY = Infinity,
+      maxIY = -Infinity;
+    for (const [px, py] of outline) {
+      if (px < minIX) minIX = px;
+      if (px > maxIX) maxIX = px;
+      if (py < minIY) minIY = py;
+      if (py > maxIY) maxIY = py;
+    }
+
+    const adjSet = new Set();
+    for (let r = isl.r0 - 1; r <= isl.r0 + isl.h; r++) {
+      for (let c = isl.c0 - 1; c <= isl.c0 + isl.w; c++) {
+        if (r >= 0 && r < rows && c >= 0 && c < cols && idGrid[r][c] !== -1) {
+          // Only 4-adjacent (not diagonal) so speech bubbles trigger when right beside the character
+          const inRow = r >= isl.r0 && r < isl.r0 + isl.h;
+          const inCol = c >= isl.c0 && c < isl.c0 + isl.w;
+          if (inRow || inCol) adjSet.add(idGrid[r][c]);
+        }
+      }
+    }
+
+    return {
+      id: idx,
+      type,
+      speech: ISLAND_SPEECH[type] || '힘내!',
+      cx: (minIX + maxIX) * 0.5,
+      cy: (minIY + maxIY) * 0.5,
+      width: maxIX - minIX,
+      height: maxIY - minIY,
+      polygon: outline,
+      adjacentCellIds: adjSet,
+    };
+  });
 
   function buildWalls(startId, goalId) {
     const walls = [];
@@ -455,23 +521,39 @@ function buildGridTopology(shape, diff, seed) {
 
       // Top
       const topId = r > 0 ? idGrid[r - 1][c] : -1;
-      if (topId === -1) addWall(c, r, c + 1, r, true, cell.id, 0, -1);
-      else if (!cell.open.has(topId)) addWall(c, r, c + 1, r, false);
+      if (topId === -1) {
+        const trueOuter = !isShapeCell(r - 1, c);
+        addWall(c, r, c + 1, r, trueOuter, trueOuter ? cell.id : -1, 0, -1);
+      } else if (!cell.open.has(topId)) {
+        addWall(c, r, c + 1, r, false);
+      }
 
       // Bottom
       const botId = r < rows - 1 ? idGrid[r + 1][c] : -1;
-      if (botId === -1) addWall(c, r + 1, c + 1, r + 1, true, cell.id, 0, 1);
-      else if (!cell.open.has(botId)) addWall(c, r + 1, c + 1, r + 1, false);
+      if (botId === -1) {
+        const trueOuter = !isShapeCell(r + 1, c);
+        addWall(c, r + 1, c + 1, r + 1, trueOuter, trueOuter ? cell.id : -1, 0, 1);
+      } else if (!cell.open.has(botId)) {
+        addWall(c, r + 1, c + 1, r + 1, false);
+      }
 
       // Left
       const leftId = c > 0 ? idGrid[r][c - 1] : -1;
-      if (leftId === -1) addWall(c, r, c, r + 1, true, cell.id, -1, 0);
-      else if (!cell.open.has(leftId)) addWall(c, r, c, r + 1, false);
+      if (leftId === -1) {
+        const trueOuter = !isShapeCell(r, c - 1);
+        addWall(c, r, c, r + 1, trueOuter, trueOuter ? cell.id : -1, -1, 0);
+      } else if (!cell.open.has(leftId)) {
+        addWall(c, r, c, r + 1, false);
+      }
 
       // Right
       const rightId = c < cols - 1 ? idGrid[r][c + 1] : -1;
-      if (rightId === -1) addWall(c + 1, r, c + 1, r + 1, true, cell.id, 1, 0);
-      else if (!cell.open.has(rightId)) addWall(c + 1, r, c + 1, r + 1, false);
+      if (rightId === -1) {
+        const trueOuter = !isShapeCell(r, c + 1);
+        addWall(c + 1, r, c + 1, r + 1, trueOuter, trueOuter ? cell.id : -1, 1, 0);
+      } else if (!cell.open.has(rightId)) {
+        addWall(c + 1, r, c + 1, r + 1, false);
+      }
     }
 
     const startGate = openBestOuterGate(walls, startId, [-0.78, -0.62]);
@@ -479,7 +561,125 @@ function buildGridTopology(shape, diff, seed) {
     return { walls, startGate, goalGate };
   }
 
-  return { cells, bounds, cellSize, cellByPoint, buildWalls, boundaryIds };
+  return { cells, bounds, cellSize, cellByPoint, buildWalls, boundaryIds, islands };
+}
+
+function carveGridIslands(activeGrid, rows, cols, targetCount, diffId, rng) {
+  const placed = [];
+  const sizes =
+    diffId === 'easy'
+      ? [[2, 2]]
+      : [
+          [3, 2],
+          [2, 3],
+          [2, 2],
+        ];
+
+  for (let attempt = 0; attempt < targetCount; attempt++) {
+    const candidates = [];
+    for (const [w, h] of sizes) {
+      for (let r0 = 1; r0 <= rows - h - 1; r0++) {
+        for (let c0 = 1; c0 <= cols - w - 1; c0++) {
+          // Require full 1-cell active ring around the island so corridors wrap cleanly
+          let ok = true;
+          for (let r = r0 - 1; r <= r0 + h && ok; r++) {
+            for (let c = c0 - 1; c <= c0 + w; c++) {
+              if (!activeGrid[r][c]) {
+                ok = false;
+                break;
+              }
+            }
+          }
+          if (!ok) continue;
+
+          // Keep nice visual spacing from already-placed islands
+          const cx = c0 + w * 0.5;
+          const cy = r0 + h * 0.5;
+          let tooClose = false;
+          for (const p of placed) {
+            const pcx = p.c0 + p.w * 0.5;
+            const pcy = p.r0 + p.h * 0.5;
+            if (Math.hypot(cx - pcx, cy - pcy) < Math.max(w, h) + 2.2) {
+              tooClose = true;
+              break;
+            }
+          }
+          if (!tooClose) candidates.push({ r0, c0, w, h });
+        }
+      }
+    }
+
+    if (candidates.length === 0) break;
+
+    // Shuffle candidates and pick the first one that preserves 100% single-component connectivity
+    for (let i = candidates.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
+    }
+
+    let chosen = null;
+    const maxCheck = Math.min(candidates.length, 24);
+    for (let i = 0; i < maxCheck; i++) {
+      const cand = candidates[i];
+      // Tentatively carve
+      for (let r = cand.r0; r < cand.r0 + cand.h; r++) {
+        for (let c = cand.c0; c < cand.c0 + cand.w; c++) activeGrid[r][c] = 0;
+      }
+      if (isGridConnected(activeGrid, rows, cols)) {
+        chosen = cand;
+        break;
+      }
+      // Restore if it would split the maze
+      for (let r = cand.r0; r < cand.r0 + cand.h; r++) {
+        for (let c = cand.c0; c < cand.c0 + cand.w; c++) activeGrid[r][c] = 1;
+      }
+    }
+
+    if (!chosen) break;
+    placed.push(chosen);
+  }
+
+  return placed;
+}
+
+function isGridConnected(grid, rows, cols) {
+  let total = 0;
+  let sr = -1;
+  let sc = -1;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      if (grid[r][c]) {
+        total++;
+        if (sr === -1) {
+          sr = r;
+          sc = c;
+        }
+      }
+    }
+  }
+  if (total === 0) return false;
+  const visited = Array.from({ length: rows }, () => new Uint8Array(cols));
+  const queue = [[sr, sc]];
+  visited[sr][sc] = 1;
+  let head = 0;
+  const dirs = [
+    [-1, 0],
+    [1, 0],
+    [0, -1],
+    [0, 1],
+  ];
+  while (head < queue.length) {
+    const [r, c] = queue[head++];
+    for (const [dr, dc] of dirs) {
+      const nr = r + dr;
+      const nc = c + dc;
+      if (nr >= 0 && nr < rows && nc >= 0 && nc < cols && grid[nr][nc] && !visited[nr][nc]) {
+        visited[nr][nc] = 1;
+        queue.push([nr, nc]);
+      }
+    }
+  }
+  return head === total;
 }
 
 function keepLargestComponent(grid, rows, cols) {
@@ -523,9 +723,9 @@ function keepLargestComponent(grid, rows, cols) {
 /* ---------- 2. Polar Concentric Ring Topology (Snail / Circle) ---------- */
 
 function buildPolarTopology(diff, seed) {
-  const numRings = diff.polarRings + 1; // Ring 0 (center) .. Ring polarRings
+  const numRings = diff.polarRings + 1; // Ring 0 (center island) .. Ring polarRings
   const ringWidth = 1;
-  const ringCounts = [1];
+  const ringCounts = [0]; // Ring 0 is carved out as a cozy center Character Island!
 
   for (let r = 1; r < numRings; r++) {
     if (r === 1) {
@@ -537,23 +737,10 @@ function buildPolarTopology(diff, seed) {
     }
   }
 
-  const ringStartId = [];
+  const ringStartId = [-1];
   const cells = [];
 
-  // Ring 0: center cell
-  ringStartId.push(0);
-  cells.push({
-    id: 0,
-    ring: 0,
-    sector: 0,
-    cx: 0,
-    cy: 0,
-    radius: ringWidth * 0.85,
-    neighbors: [],
-    open: new Set(),
-  });
-
-  // Outer rings 1 .. numRings - 1
+  // Playable rings 1 .. numRings - 1
   for (let r = 1; r < numRings; r++) {
     ringStartId.push(cells.length);
     const count = ringCounts[r];
@@ -584,9 +771,6 @@ function buildPolarTopology(diff, seed) {
   for (let r = 1; r < numRings; r++) {
     const count = ringCounts[r];
     const base = ringStartId[r];
-    const prevCount = ringCounts[r - 1];
-    const prevBase = ringStartId[r - 1];
-    const ratio = count / prevCount;
 
     for (let i = 0; i < count; i++) {
       const id = base + i;
@@ -594,11 +778,16 @@ function buildPolarTopology(diff, seed) {
       const ccwId = base + ((i - 1 + count) % count);
       cells[id].neighbors.push(cwId, ccwId);
 
-      // Inward connection
-      const parentSector = r === 1 ? 0 : Math.floor(i / ratio);
-      const parentId = prevBase + parentSector;
-      cells[id].neighbors.push(parentId);
-      cells[parentId].neighbors.push(id);
+      // Inward connection (only for rings >= 2; ring 1 wraps around the center island!)
+      if (r >= 2) {
+        const prevCount = ringCounts[r - 1];
+        const prevBase = ringStartId[r - 1];
+        const ratio = count / prevCount;
+        const parentSector = Math.floor(i / ratio);
+        const parentId = prevBase + parentSector;
+        cells[id].neighbors.push(parentId);
+        cells[parentId].neighbors.push(id);
+      }
     }
   }
 
@@ -618,11 +807,29 @@ function buildPolarTopology(diff, seed) {
     outerRingIds.push(lastBase + i);
   }
 
+  // Cozy circular Character Island right in the center!
+  const islandRng = createRng(seed ^ 0x45c1);
+  const centerType = pickIslandTypes('circle', 1, islandRng)[0] || 'sun';
+  const ring1Adj = new Set();
+  for (let i = 0; i < ringCounts[1]; i++) ring1Adj.add(ringStartId[1] + i);
+  const islands = [
+    {
+      id: 0,
+      type: centerType,
+      speech: ISLAND_SPEECH[centerType] || '빙글빙글!',
+      cx: 0,
+      cy: 0,
+      width: ringWidth * 1.9,
+      height: ringWidth * 1.9,
+      circleRadius: ringWidth,
+      adjacentCellIds: ring1Adj,
+    },
+  ];
+
   function cellByPoint(x, y) {
     const dist = Math.hypot(x, y);
-    if (dist > outerRadius + ringWidth * 0.35) return -1;
-    const r = Math.min(numRings - 1, Math.floor(dist / ringWidth));
-    if (r === 0) return 0;
+    if (dist < ringWidth * 0.95 || dist > outerRadius + ringWidth * 0.35) return -1;
+    const r = Math.max(1, Math.min(numRings - 1, Math.floor(dist / ringWidth)));
     let angle = Math.atan2(y, x);
     if (angle < 0) angle += 2 * Math.PI;
     const count = ringCounts[r];
@@ -636,9 +843,6 @@ function buildPolarTopology(diff, seed) {
     for (let r = 1; r < numRings; r++) {
       const count = ringCounts[r];
       const base = ringStartId[r];
-      const prevCount = ringCounts[r - 1];
-      const prevBase = ringStartId[r - 1];
-      const ratio = count / prevCount;
       const innerR = r * ringWidth;
       const outerR = (r + 1) * ringWidth;
 
@@ -660,10 +864,16 @@ function buildPolarTopology(diff, seed) {
           });
         }
 
-        // Inward arc wall at innerR
-        const parentSector = r === 1 ? 0 : Math.floor(i / ratio);
-        const parentId = prevBase + parentSector;
-        if (!cell.open.has(parentId)) {
+        // Inward arc wall at innerR (always closed around center island for r === 1)
+        let drawInward = r === 1;
+        if (r >= 2) {
+          const prevCount = ringCounts[r - 1];
+          const prevBase = ringStartId[r - 1];
+          const ratio = count / prevCount;
+          const parentId = prevBase + Math.floor(i / ratio);
+          drawInward = !cell.open.has(parentId);
+        }
+        if (drawInward) {
           walls.push({
             type: 'arc',
             cx: 0,
@@ -714,6 +924,7 @@ function buildPolarTopology(diff, seed) {
     cellByPoint,
     buildWalls,
     boundaryIds: outerRingIds,
+    islands,
   };
 }
 
@@ -743,10 +954,17 @@ function buildHexTopology(diff, seed) {
   const coordMap = new Map();
   const cells = [];
 
+  // Carve a cute central honeycomb Character Island (1 hex on Easy, 7-hex flower on Normal+)
+  const carvedHexKeys = new Set(['0,0']);
+  if (R >= 5) {
+    for (const [dq, dr] of HEX_DIRS) carvedHexKeys.add(`${dq},${dr}`);
+  }
+
   for (let q = -R; q <= R; q++) {
     const r1 = Math.max(-R, -q - R);
     const r2 = Math.min(R, -q + R);
     for (let r = r1; r <= r2; r++) {
+      if (carvedHexKeys.has(`${q},${r}`)) continue;
       const id = cells.length;
       const cx = size * sqrt3 * (q + r * 0.5);
       const cy = size * 1.5 * r;
@@ -773,12 +991,16 @@ function buildHexTopology(diff, seed) {
     }
   }
 
-  // Keep outer hexagon vertices crisp; warp only interior vertices for curvy paths!
+  // Keep ONLY true outer hexagon boundary vertices crisp (not interior carved island!)
+  function isInsideOuterHex(q, r) {
+    return Math.abs(q) <= R && Math.abs(r) <= R && Math.abs(q + r) <= R;
+  }
+
   const outerHexVertexKeys = new Set();
   for (const cell of cells) {
     for (let d = 0; d < 6; d++) {
       const [dq, dr] = HEX_DIRS[d];
-      if (coordMap.get(`${cell.q + dq},${cell.r + dr}`) === undefined) {
+      if (!isInsideOuterHex(cell.q + dq, cell.r + dr)) {
         for (const vi of [d, (d + 1) % 6]) {
           const [rx, ry] = hexVertex(cell.cx, cell.cy, size, vi);
           outerHexVertexKeys.add(`${Math.round(rx * 100)},${Math.round(ry * 100)}`);
@@ -865,7 +1087,37 @@ function buildHexTopology(diff, seed) {
     return id !== undefined ? id : -1;
   }
 
-  const boundaryIds = cells.filter((c) => c.neighbors.length < 6).map((c) => c.id);
+  const boundaryIds = cells
+    .filter((c) => {
+      for (const [dq, dr] of HEX_DIRS) {
+        if (!isInsideOuterHex(c.q + dq, c.r + dr)) return true;
+      }
+      return false;
+    })
+    .map((c) => c.id);
+
+  const hexIslandRng = createRng(seed ^ 0x82f3);
+  const hexType = pickIslandTypes('hex', 1, hexIslandRng)[0] || 'sun';
+  const hexAdj = new Set();
+  for (const c of cells) {
+    for (const [dq, dr] of HEX_DIRS) {
+      if (carvedHexKeys.has(`${c.q + dq},${c.r + dr}`)) hexAdj.add(c.id);
+    }
+  }
+  const islandRadius = R >= 5 ? size * 2.25 : size * 0.92;
+  const islands = [
+    {
+      id: 0,
+      type: hexType,
+      speech: ISLAND_SPEECH[hexType] || '윙윙 힘내!',
+      cx: 0,
+      cy: 0,
+      width: islandRadius * 1.9,
+      height: islandRadius * 1.9,
+      circleRadius: islandRadius,
+      adjacentCellIds: hexAdj,
+    },
+  ];
 
   function buildWalls(startId, goalId) {
     const walls = [];
@@ -874,11 +1126,14 @@ function buildHexTopology(diff, seed) {
     for (const cell of cells) {
       for (let d = 0; d < 6; d++) {
         const [dq, dr] = HEX_DIRS[d];
-        const nbId = coordMap.get(`${cell.q + dq},${cell.r + dr}`);
-        const isOuter = nbId === undefined;
-        if (!isOuter && cell.open.has(nbId)) continue;
+        const nq = cell.q + dq;
+        const nr = cell.r + dr;
+        const nbId = coordMap.get(`${nq},${nr}`);
+        const isTrueOuter = !isInsideOuterHex(nq, nr);
+        const isMissing = nbId === undefined;
+        if (!isMissing && cell.open.has(nbId)) continue;
 
-        if (!isOuter) {
+        if (!isMissing) {
           const edgeKey = cell.id < nbId ? `${cell.id}-${nbId}` : `${nbId}-${cell.id}`;
           if (seen.has(edgeKey)) continue;
           seen.add(edgeKey);
@@ -899,13 +1154,13 @@ function buildHexTopology(diff, seed) {
           y1,
           x2,
           y2,
-          isOuter,
-          cellId: isOuter ? cell.id : -1,
+          isOuter: isTrueOuter,
+          cellId: isTrueOuter ? cell.id : -1,
           midX,
           midY,
           outNx: (midX - cell.cx) / outLen,
           outNy: (midY - cell.cy) / outLen,
-          seed: hashInts(cell.id * 11 + d, isOuter ? 99 : nbId, seed),
+          seed: hashInts(cell.id * 11 + d, isMissing ? 99 : nbId, seed),
           sortKey: (y1 + y2) * 0.5 + (x1 + x2) * 0.15,
         });
       }
@@ -916,5 +1171,5 @@ function buildHexTopology(diff, seed) {
     return { walls, startGate, goalGate };
   }
 
-  return { cells, bounds, cellSize: size * sqrt3, cellByPoint, buildWalls, boundaryIds };
+  return { cells, bounds, cellSize: size * sqrt3, cellByPoint, buildWalls, boundaryIds, islands };
 }

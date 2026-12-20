@@ -58,6 +58,7 @@ const state = {
   hintPath: null,
   hintStartedAt: 0,
   hintAlpha: 0,
+  islandBubbles: new Map(),
   solved: false,
   startedPlayingAt: 0,
   lastBumpAt: 0,
@@ -198,6 +199,7 @@ function startNewMaze(animate = true) {
   state.solved = false;
   state.hintPath = null;
   state.hintAlpha = 0;
+  state.islandBubbles = new Map();
   state.startedPlayingAt = 0;
   state.drawStartTime = performance.now();
   state.drawProgress = animate ? 0 : 1;
@@ -218,6 +220,7 @@ function resetCurrentMaze() {
   state.solved = false;
   state.hintPath = null;
   state.hintAlpha = 0;
+  state.islandBubbles = new Map();
   state.startedPlayingAt = 0;
   renderer.clearConfetti();
   sound.playRewind();
@@ -304,6 +307,19 @@ function advanceAlongRoute(route) {
     } else if (prevIdx === -1) {
       state.visitedPath.push(nextId);
       steppedForward = true;
+
+      // Wake up any Character Island we just walked past with a cute comic speech bubble!
+      if (state.maze.islands && state.maze.islands.length > 0) {
+        const now = performance.now();
+        for (const isl of state.maze.islands) {
+          if (isl.adjacentCellIds && isl.adjacentCellIds.has(nextId)) {
+            const last = state.islandBubbles.get(isl.id) || 0;
+            if (now - last > 5500) {
+              state.islandBubbles.set(isl.id, now);
+            }
+          }
+        }
+      }
     }
     if (nextId === state.maze.goalId) {
       handleWin();

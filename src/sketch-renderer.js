@@ -1,5 +1,6 @@
 import { createRng } from './prng.js';
 import { getShapeById } from './shapes.js';
+import { drawIslandArt } from './island-art.js';
 
 /**
  * Sketchbook Hand-Drawn Canvas Renderer
@@ -266,6 +267,28 @@ export class SketchRenderer {
         }
         ctx.closePath();
         ctx.fill();
+      }
+    }
+
+    // Subtle warm paper highlight inside carved-out Character Island pockets
+    if (maze.islands && maze.islands.length > 0) {
+      ctx.fillStyle = '#fffdf7';
+      for (const isl of maze.islands) {
+        if (isl.polygon && isl.polygon.length >= 3) {
+          ctx.beginPath();
+          for (let k = 0; k < isl.polygon.length; k++) {
+            const [vx, vy] = this.worldToScreen(isl.polygon[k][0], isl.polygon[k][1]);
+            if (k === 0) ctx.moveTo(vx, vy);
+            else ctx.lineTo(vx, vy);
+          }
+          ctx.closePath();
+          ctx.fill();
+        } else if (isl.circleRadius) {
+          const [cx, cy] = this.worldToScreen(isl.cx, isl.cy);
+          ctx.beginPath();
+          ctx.arc(cx, cy, isl.circleRadius * this.scale, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
     }
 
@@ -739,7 +762,12 @@ export class SketchRenderer {
       }
     }
 
-    // 3. Optional hint path (soft animated dotted pencil line)
+    // 3. Draw Mazeverse-style Character Islands inside carved-out maze pockets!
+    if (maze.islands && maze.islands.length > 0 && drawProgress >= 0.7) {
+      this.drawCharacterIslands(ctx, maze, state.islandBubbles, now);
+    }
+
+    // 4. Optional hint path (soft animated dotted pencil line)
     if (hintPath && hintPath.length > 1 && hintAlpha > 0.01) {
       this.drawHintPath(ctx, maze, hintPath, hintAlpha, now);
     }
@@ -817,6 +845,74 @@ export class SketchRenderer {
     if (this.confetti.length > 0) {
       this.updateAndDrawConfetti(ctx);
     }
+  }
+
+  /* ---------- Character Islands & Comic Speech Bubbles ---------- */
+
+  drawCharacterIslands(ctx, maze, islandBubbles, now) {
+    const bubblesToDraw = [];
+
+    for (const isl of maze.islands) {
+      const [sx, sy] = this.worldToScreen(isl.cx, isl.cy);
+      const boxW = isl.width * this.scale;
+      const boxH = isl.height * this.scale;
+
+      let wiggle = 0;
+      const bubbleStart = islandBubbles ? islandBubbles.get(isl.id) : null;
+      if (bubbleStart) {
+        const age = now - bubbleStart;
+        if (age < 2600) {
+          if (age < 650) {
+            wiggle = Math.sin((age / 650) * Math.PI * 4) * 0.14 * (1 - age / 650);
+          }
+          const alpha = age > 2000 ? Math.max(0, 1 - (age - 2000) / 600) : 1;
+          bubblesToDraw.push({ sx, sy, boxH, text: isl.speech, alpha, age });
+        }
+      }
+
+      drawIslandArt(ctx, isl.type, sx, sy, boxW, boxH, wiggle);
+    }
+
+    // Draw floating Korean speech bubbles on top of everything!
+    for (const b of bubblesToDraw) {
+      this.drawSpeechBubble(ctx, b.sx, b.sy - b.boxH * 0.52, b.text, b.alpha, b.age);
+    }
+  }
+
+  drawSpeechBubble(ctx, x, y, text, alpha, age) {
+    const pop = Math.min(1, age / 140);
+    const scale = 0.75 + 0.25 * pop;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(clamp(x, 64, this.width - 64), clamp(y, 26, this.height - 26));
+    ctx.scale(scale, scale);
+
+    ctx.font = "700 13px 'Jua', 'Gaegu', sans-serif";
+    const tw = ctx.measureText(text).width;
+    const pw = tw + 18;
+    const ph = 24;
+
+    ctx.fillStyle = '#fffdf6';
+    ctx.strokeStyle = '#3d3731';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(-pw * 0.5, -ph - 5, pw, ph, 12);
+    ctx.fill();
+    ctx.stroke();
+
+    // Little tail pointer
+    ctx.beginPath();
+    ctx.moveTo(-5, -6);
+    ctx.lineTo(0, 1);
+    ctx.lineTo(5, -6);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#c75b39';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, 0, -ph * 0.5 - 4);
+    ctx.restore();
   }
 
   /* ---------- Textured Crayon Trail ---------- */
