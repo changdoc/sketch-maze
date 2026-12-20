@@ -1,0 +1,6 @@
+services:
+  - type: web
+    name: sketch-maze
+    runtime: static
+    buildCommand: npm ci && npx vite build
+    staticPublishPath: ./dist

@@ -1,0 +1,834 @@
+:root {
+  --desk-bg-1: #e8cfa9;
+  --desk-bg-2: #d3b282;
+  --paper: #fdf9ee;
+  --paper-edge: #e9dec4;
+  --ink: #2f2a25;
+  --ink-soft: #6a6054;
+  --accent: #ef6c4d;
+  --accent-dark: #d25033;
+  --sun: #f6c343;
+  --font-hand: 'Gaegu', 'Jua', 'Apple SD Gothic Neo', 'Malgun Gothic', cursive, sans-serif;
+  --font-display: 'Jua', 'Gaegu', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  font-family: var(--font-hand);
+  color: var(--ink);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* Warm wooden craft desk background */
+.desk {
+  width: 100%;
+  height: 100%;
+  padding: 12px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(120, 82, 38, 0.045) 0px,
+      rgba(120, 82, 38, 0.045) 3px,
+      transparent 3px,
+      transparent 28px
+    ),
+    radial-gradient(circle at 30% 20%, var(--desk-bg-1), var(--desk-bg-2));
+}
+
+/* Physical Spiral Sketchbook */
+.sketchbook {
+  position: relative;
+  width: 100%;
+  max-width: 1080px;
+  height: 100%;
+  max-height: 920px;
+  display: flex;
+  flex-direction: row;
+  border-radius: 14px 20px 20px 14px;
+  background: var(--paper);
+  box-shadow:
+    0 18px 40px rgba(68, 45, 18, 0.28),
+    0 4px 10px rgba(68, 45, 18, 0.16),
+    inset -4px 0 0 #efe5cc,
+    inset 0 -4px 0 #ebe0c4;
+  border: 2px solid #d9cbb0;
+  overflow: hidden;
+}
+
+/* Spiral Wire Binding on the left (desktop/landscape tablet) */
+.spiral-bar {
+  width: 34px;
+  flex: 0 0 34px;
+  background: linear-gradient(90deg, #e7dcc4 0%, #f5eedb 65%, #e5d8bc 100%);
+  border-right: 2px dashed rgba(130, 112, 85, 0.28);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-evenly;
+  align-items: center;
+  padding: 16px 0;
+  z-index: 2;
+}
+
+.spiral-ring {
+  position: relative;
+  width: 28px;
+  height: 12px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #62605d 0%, #b5b2ac 45%, #3d3b38 100%);
+  box-shadow: 0 2px 3px rgba(0, 0, 0, 0.28);
+  transform: translateX(-6px);
+}
+
+.spiral-ring::after {
+  content: '';
+  position: absolute;
+  right: -4px;
+  top: 2px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #cbbca0;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+/* Inner Sketchbook Page */
+.page {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: 10px 16px 12px 14px;
+  gap: 8px;
+  background: var(--paper);
+}
+
+/* Top Header */
+.top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.title-group {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.book-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(1.25rem, 2.2vw, 1.65rem);
+  font-weight: 400;
+  color: var(--ink);
+  letter-spacing: -0.01em;
+}
+
+.story-line {
+  margin: 0;
+  font-size: clamp(1.05rem, 1.6vw, 1.28rem);
+  font-weight: 700;
+  color: #c75b39;
+  background: rgba(246, 195, 67, 0.22);
+  padding: 2px 10px;
+  border-radius: 999px;
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+}
+
+.pill-btn,
+.icon-btn {
+  font-family: var(--font-display);
+  border: 2px solid #d5c5a3;
+  background: #fffdf7;
+  color: var(--ink);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: transform 0.12s ease, box-shadow 0.12s ease, background 0.12s ease;
+  box-shadow: 0 2px 0 #d5c5a3;
+}
+
+.pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 12px;
+  font-size: 0.95rem;
+}
+
+.sticker-pill {
+  background: #fff7d6;
+  border-color: #e4ba4a;
+  box-shadow: 0 2px 0 #d4a634;
+}
+
+.icon-btn {
+  width: 38px;
+  height: 38px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.1rem;
+  padding: 0;
+}
+
+.pill-btn:hover,
+.icon-btn:hover {
+  transform: translateY(-1px);
+}
+
+.pill-btn:active,
+.icon-btn:active {
+  transform: translateY(1px);
+  box-shadow: none;
+}
+
+/* Controls Strip */
+.controls-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  flex-shrink: 0;
+}
+
+.shape-picker {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 2px 1px 4px;
+  scrollbar-width: none;
+}
+
+.shape-picker::-webkit-scrollbar {
+  display: none;
+}
+
+.shape-chip {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 11px;
+  border-radius: 14px;
+  border: 2px solid #d7c9ab;
+  background: #fffdf7;
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 0.95rem;
+  cursor: pointer;
+  box-shadow: 0 2px 0 #d7c9ab;
+  transition: transform 0.12s ease, background 0.12s ease, border-color 0.12s ease;
+}
+
+.shape-chip:hover {
+  background: #fff6e0;
+}
+
+.shape-chip.active {
+  background: #ffe9c7;
+  border-color: #e87a4a;
+  color: #8f3015;
+  box-shadow: 0 2px 0 #e87a4a;
+  transform: translateY(-1px);
+}
+
+.chip-icon {
+  font-size: 1.15rem;
+  line-height: 1;
+}
+
+.sub-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.difficulty-picker {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.diff-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 2px solid #ded2b7;
+  background: #faf4e6;
+  color: var(--ink-soft);
+  font-family: var(--font-display);
+  font-size: 0.88rem;
+  cursor: pointer;
+  transition: all 0.12s ease;
+}
+
+.diff-stars {
+  color: #e59f17;
+  font-size: 0.82rem;
+  letter-spacing: -1px;
+}
+
+.diff-chip.active {
+  background: #fff6d6;
+  border-color: #e2a72e;
+  color: var(--ink);
+  box-shadow: 0 2px 0 #dfb044;
+}
+
+.new-maze-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 15px;
+  border-radius: 14px;
+  border: 2px solid #c94e31;
+  background: linear-gradient(180deg, #ff8664 0%, #ef6845 100%);
+  color: #ffffff;
+  font-family: var(--font-display);
+  font-size: 0.98rem;
+  cursor: pointer;
+  box-shadow: 0 3px 0 #b84226;
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+
+.new-maze-btn:hover {
+  transform: translateY(-1px);
+}
+
+.new-maze-btn:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 #b84226;
+}
+
+/* Main Sketchbook Stage */
+.stage-wrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.canvas-holder {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 2px solid #e4d8bd;
+  box-shadow: inset 0 2px 6px rgba(102, 79, 44, 0.08);
+  background: #fbf6e9;
+}
+
+#mazeCanvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.touch-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 8px;
+  transform: translateX(-50%);
+  background: rgba(255, 253, 246, 0.94);
+  border: 2px dashed #e2a72e;
+  color: #7d4a1d;
+  padding: 3px 13px;
+  border-radius: 999px;
+  font-family: var(--font-display);
+  font-size: 0.88rem;
+  pointer-events: none;
+  white-space: nowrap;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.07);
+  transition: opacity 0.6s ease, transform 0.6s ease;
+}
+
+.touch-hint.fade-out {
+  opacity: 0;
+  transform: translate(-50%, 8px);
+}
+
+/* Bottom Crayon Box & Tools */
+.toolbox {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-shrink: 0;
+  padding-top: 2px;
+}
+
+.crayon-tray {
+  display: flex;
+  align-items: flex-end;
+  gap: 7px;
+  overflow-x: auto;
+  padding: 4px 2px 2px;
+  scrollbar-width: none;
+}
+
+.crayon-tray::-webkit-scrollbar {
+  display: none;
+}
+
+.crayon-btn {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  border: none;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+  transition: transform 0.14s ease;
+}
+
+.crayon-tip {
+  width: 18px;
+  height: 10px;
+  background: var(--crayon-tip, #ff7a7a);
+  clip-path: polygon(50% 0%, 100% 100%, 0% 100%);
+}
+
+.crayon-body {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 46px;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 4px 4px 8px 8px;
+  background: var(--crayon-color, #e94f4f);
+  color: #fff;
+  font-family: var(--font-display);
+  font-size: 0.82rem;
+  border: 2px solid rgba(40, 32, 24, 0.25);
+  box-shadow: 0 2px 0 rgba(40, 32, 24, 0.2);
+}
+
+.rainbow-crayon .crayon-tip {
+  background: linear-gradient(90deg, #ff5d8f, #ffd43b, #4caf50, #3b82e6);
+}
+
+.rainbow-crayon .crayon-body {
+  background: linear-gradient(90deg, #ef476f 0%, #f78c6b 25%, #ffd166 48%, #06d6a0 72%, #3b82e6 100%);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+.crayon-btn:hover {
+  transform: translateY(-3px);
+}
+
+.crayon-btn.active {
+  transform: translateY(-6px) scale(1.06);
+}
+
+.crayon-btn.active .crayon-body {
+  border-color: var(--ink);
+  box-shadow: 0 4px 0 rgba(40, 32, 24, 0.3);
+}
+
+.tool-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.tool-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 7px 12px;
+  border-radius: 12px;
+  border: 2px solid #d7c9ab;
+  background: #fffdf7;
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 0.9rem;
+  cursor: pointer;
+  box-shadow: 0 2px 0 #d7c9ab;
+  transition: transform 0.12s ease;
+}
+
+.tool-btn:hover {
+  background: #fff7e2;
+  transform: translateY(-1px);
+}
+
+.tool-btn:active {
+  transform: translateY(1px);
+  box-shadow: none;
+}
+
+.hint-btn {
+  background: #fff6d1;
+  border-color: #e4b63c;
+  box-shadow: 0 2px 0 #d4a428;
+}
+
+/* ---------- Modals ---------- */
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(45, 34, 20, 0.48);
+  backdrop-filter: blur(3px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  z-index: 50;
+  animation: fadeIn 0.2s ease;
+}
+
+.modal-backdrop.hidden {
+  display: none;
+}
+
+.modal-card {
+  position: relative;
+  width: 100%;
+  max-width: 440px;
+  background: #fffdf6;
+  border: 3px solid #d8c59e;
+  border-radius: 24px;
+  padding: 24px 22px 20px;
+  box-shadow: 0 18px 40px rgba(35, 22, 8, 0.35);
+  text-align: center;
+  animation: popIn 0.26s cubic-bezier(0.22, 1.28, 0.36, 1);
+}
+
+.win-stamp {
+  display: inline-block;
+  padding: 4px 16px;
+  border: 3px solid #e04f4f;
+  color: #e04f4f;
+  border-radius: 12px;
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  transform: rotate(-4deg);
+  margin-bottom: 10px;
+  background: rgba(255, 235, 235, 0.5);
+}
+
+.win-sticker-preview {
+  display: flex;
+  justify-content: center;
+  margin: 8px 0 10px;
+}
+
+.big-sticker {
+  width: 112px;
+  height: 112px;
+  border-radius: 26px;
+  border: 4px solid #e59f17;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  box-shadow: 0 6px 0 rgba(0, 0, 0, 0.1);
+  transform: rotate(3deg);
+}
+
+.big-sticker-emoji {
+  font-size: 3.1rem;
+  line-height: 1.05;
+}
+
+.big-sticker-name {
+  font-family: var(--font-display);
+  font-size: 0.92rem;
+  color: var(--ink);
+}
+
+.win-title {
+  margin: 4px 0 4px;
+  font-family: var(--font-display);
+  font-size: 1.55rem;
+  font-weight: 400;
+}
+
+.win-sub {
+  margin: 0 0 10px;
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: #b4532a;
+}
+
+.win-stats {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: #f8f0dc;
+  font-family: var(--font-display);
+  font-size: 0.92rem;
+  color: var(--ink-soft);
+  margin-bottom: 16px;
+}
+
+.modal-buttons {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+}
+
+.modal-btn {
+  flex: 1;
+  padding: 11px 12px;
+  border-radius: 16px;
+  font-family: var(--font-display);
+  font-size: 1rem;
+  cursor: pointer;
+  border: 2px solid transparent;
+  transition: transform 0.12s ease;
+}
+
+.modal-btn:active {
+  transform: translateY(2px);
+}
+
+.modal-btn.primary {
+  background: linear-gradient(180deg, #ff8664 0%, #ef6845 100%);
+  border-color: #c94e31;
+  color: #fff;
+  box-shadow: 0 3px 0 #b84226;
+}
+
+.modal-btn.secondary {
+  background: #fff8e6;
+  border-color: #d8c398;
+  color: var(--ink);
+  box-shadow: 0 3px 0 #d8c398;
+}
+
+/* Sticker Book Modal */
+.sticker-card {
+  max-width: 540px;
+  max-height: 85vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.sticker-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.sticker-header h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.45rem;
+  font-weight: 400;
+}
+
+.close-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 2px solid #d7c9ab;
+  background: #fff;
+  font-size: 1rem;
+  cursor: pointer;
+}
+
+.sticker-desc {
+  margin: 6px 0 14px;
+  font-size: 1.1rem;
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+
+.sticker-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+  overflow-y: auto;
+  padding: 2px;
+}
+
+.sticker-tile {
+  aspect-ratio: 1;
+  border-radius: 16px;
+  border: 3px dashed #d9ccb0;
+  background: #f8f2e4;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 6px;
+}
+
+.sticker-tile.unlocked {
+  border-style: solid;
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.08);
+}
+
+.sticker-tile.locked {
+  opacity: 0.62;
+}
+
+.sticker-emoji {
+  font-size: 2rem;
+  line-height: 1;
+}
+
+.sticker-name {
+  font-family: var(--font-display);
+  font-size: 0.8rem;
+  color: var(--ink);
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes popIn {
+  from {
+    opacity: 0;
+    transform: scale(0.86) translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+/* ---------- Mobile / Portrait Tablet Layout ---------- */
+@media (max-width: 760px) {
+  .desk {
+    padding: 6px;
+  }
+
+  .sketchbook {
+    flex-direction: column;
+    border-radius: 16px;
+  }
+
+  .spiral-bar {
+    width: 100%;
+    height: 24px;
+    flex: 0 0 24px;
+    flex-direction: row;
+    border-right: none;
+    border-bottom: 2px dashed rgba(130, 112, 85, 0.28);
+    padding: 0 14px;
+  }
+
+  .spiral-ring {
+    width: 10px;
+    height: 20px;
+    transform: translateY(-4px);
+  }
+
+  .spiral-ring::after {
+    right: 2px;
+    top: auto;
+    bottom: -3px;
+    width: 6px;
+    height: 6px;
+  }
+
+  .page {
+    padding: 8px 10px 10px;
+    gap: 6px;
+  }
+
+  .story-line {
+    font-size: 0.95rem;
+    padding: 1px 8px;
+  }
+
+  .toolbox {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+
+  .crayon-tray {
+    justify-content: space-between;
+  }
+
+  .tool-actions {
+    justify-content: space-between;
+  }
+
+  .tool-btn {
+    flex: 1;
+    justify-content: center;
+    padding: 7px 6px;
+    font-size: 0.86rem;
+  }
+
+  .sticker-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+/* ---------- Paper Print Mode (인쇄해서 연필로 풀기!) ---------- */
+@media print {
+  body,
+  .desk {
+    background: #fff !important;
+    padding: 0 !important;
+    overflow: visible !important;
+  }
+
+  .sketchbook {
+    box-shadow: none !important;
+    border: none !important;
+    max-width: none !important;
+    max-height: none !important;
+  }
+
+  .spiral-bar,
+  .header-actions,
+  .controls-strip,
+  .toolbox,
+  .touch-hint,
+  .modal-backdrop {
+    display: none !important;
+  }
+
+  .canvas-holder {
+    border: none !important;
+    box-shadow: none !important;
+    height: 82vh !important;
+  }
+}

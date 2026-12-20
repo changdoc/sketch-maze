@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>스케치북 미로찾기 🖍️</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Gaegu:wght@400;700&family=Jua&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <div class="desk">
+    <div class="sketchbook" role="application" aria-label="스케치북 미로찾기 게임">
+      <!-- Spiral sketchbook rings -->
+      <div class="spiral-bar" aria-hidden="true" id="spiralBar"></div>
+
+      <div class="page">
+        <!-- Top Header Bar -->
+        <header class="top-bar">
+          <div class="title-group">
+            <h1 class="book-title">🖍️ 스케치북 미로찾기</h1>
+            <p class="story-line" id="storyLine">토끼가 당근을 찾아요!</p>
+          </div>
+
+          <div class="header-actions">
+            <button type="button" class="pill-btn sticker-pill" id="stickerBookBtn" title="내 스티커판 보기">
+              <span class="btn-icon">⭐</span>
+              <span class="btn-label">스티커 <strong id="stickerCount">0</strong></span>
+            </button>
+            <button type="button" class="icon-btn" id="soundBtn" title="소리 켜기/끄기" aria-pressed="true">🔊</button>
+            <button type="button" class="icon-btn" id="printBtn" title="종이로 인쇄하기">🖨️</button>
+          </div>
+        </header>
+
+        <!-- Shape & Difficulty Controls -->
+        <section class="controls-strip" aria-label="미로 설정">
+          <div class="shape-picker" id="shapePicker" role="radiogroup" aria-label="미로 모양 선택">
+            <!-- Populated by JS -->
+          </div>
+
+          <div class="sub-controls">
+            <div class="difficulty-picker" id="difficultyPicker" role="radiogroup" aria-label="난이도 선택">
+              <!-- Populated by JS -->
+            </div>
+
+            <button type="button" class="new-maze-btn" id="newMazeBtn">
+              <span>✏️</span>
+              <span>새 미로 그리기</span>
+            </button>
+          </div>
+        </section>
+
+        <!-- Main Sketchbook Canvas Stage -->
+        <main class="stage-wrap">
+          <div class="canvas-holder" id="canvasHolder">
+            <canvas id="mazeCanvas"></canvas>
+            <div class="touch-hint" id="touchHint">크레파스로 쓱쓱 그려서 길을 찾아봐요! 🖍️</div>
+          </div>
+        </main>
+
+        <!-- Bottom Crayon Box & Tool Bar -->
+        <footer class="toolbox" aria-label="크레파스 도구함">
+          <div class="crayon-tray" id="crayonTray" role="radiogroup" aria-label="크레파스 색깔 선택">
+            <!-- Populated by JS -->
+          </div>
+
+          <div class="tool-actions">
+            <button type="button" class="tool-btn" id="undoBtn" title="한 칸 지우기">
+              <span>↩️</span>
+              <span>조금 지우기</span>
+            </button>
+            <button type="button" class="tool-btn" id="resetBtn" title="처음부터 다시">
+              <span>🧽</span>
+              <span>처음부터</span>
+            </button>
+            <button type="button" class="tool-btn hint-btn" id="hintBtn" title="길 살짝 보기">
+              <span>💡</span>
+              <span>힌트</span>
+            </button>
+          </div>
+        </footer>
+      </div>
+    </div>
+  </div>
+
+  <!-- Celebration Modal -->
+  <div class="modal-backdrop hidden" id="winModal" role="dialog" aria-modal="true" aria-labelledby="winTitle">
+    <div class="modal-card win-card">
+      <div class="win-stamp">참 잘했어요!</div>
+      <div class="win-sticker-preview" id="winStickerPreview"></div>
+      <h2 id="winTitle" class="win-title">야호! 미로 탈출 성공! 🎉</h2>
+      <p class="win-sub" id="winSub">새 스티커를 모았어요!</p>
+      <div class="win-stats" id="winStats"></div>
+      <div class="modal-buttons">
+        <button type="button" class="modal-btn secondary" id="sameShapeAgainBtn">🔄 같은 모양 또 하기</button>
+        <button type="button" class="modal-btn primary" id="randomNextBtn">🎲 다른 모양 도전!</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Sticker Book Modal -->
+  <div class="modal-backdrop hidden" id="stickerModal" role="dialog" aria-modal="true" aria-labelledby="stickerModalTitle">
+    <div class="modal-card sticker-card">
+      <div class="sticker-header">
+        <h2 id="stickerModalTitle">📒 내 스티커판</h2>
+        <button type="button" class="close-btn" id="closeStickerBtn" aria-label="닫기">✕</button>
+      </div>
+      <p class="sticker-desc" id="stickerDesc">미로를 풀 때마다 예쁜 스티커가 하나씩 붙어요!</p>
+      <div class="sticker-grid" id="stickerGrid"></div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
