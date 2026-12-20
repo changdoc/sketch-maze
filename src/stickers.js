@@ -7,6 +7,7 @@ const STORAGE_KEY = 'sketch-maze-stickers-v1';
 
 export const STICKER_CATALOG = [
   { id: 'car', emoji: '🚗', name: '부릉 자동차', bg: '#ffe8e8', border: '#ef4444' },
+  { id: 'train', emoji: '🚂', name: '칙칙폭폭 기차', bg: '#e3f7e8', border: '#2e8b57' },
   { id: 'rocket', emoji: '🚀', name: '우주 로켓', bg: '#e6f0ff', border: '#4e8ef7' },
   { id: 'plane', emoji: '✈️', name: '슝슝 비행기', bg: '#e0f4ff', border: '#0ea5e9' },
   { id: 'dino', emoji: '🦕', name: '아기공룡', bg: '#e3f7e8', border: '#54b86a' },
@@ -24,7 +25,6 @@ export const STICKER_CATALOG = [
   { id: 'star', emoji: '🌟', name: '반짝 별님', bg: '#fff7cc', border: '#eab308' },
   { id: 'strawberry', emoji: '🍓', name: '달콤 딸기', bg: '#ffe5e8', border: '#ef4444' },
   { id: 'snail', emoji: '🐌', name: '느릿 달팽이', bg: '#e2f7f3', border: '#14b8a6' },
-  { id: 'bee', emoji: '🐝', name: '윙윙 꿀벌', bg: '#fef3c7', border: '#d97706' },
   { id: 'trophy', emoji: '🏆', name: '최고 트로피', bg: '#fef0c7', border: '#d97706' },
 ];
 

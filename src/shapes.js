@@ -107,6 +107,19 @@ export const SHAPES = [
     doodleTheme: 'race',
   },
   {
+    id: 'train',
+    name: '기차',
+    icon: '🚂',
+    topology: 'grid',
+    startChar: 'train',
+    goalChar: 'station',
+    story: '칙칙폭폭! 기차가 신나는 기차역으로 달려가요!',
+    accent: '#2e8b57',
+    aspect: 1.36,
+    gridScale: 1.15,
+    doodleTheme: 'race',
+  },
+  {
     id: 'rocket',
     name: '로켓',
     icon: '🚀',
@@ -297,6 +310,36 @@ export function isInsideShape(shapeId, nx, ny) {
       const backWheel = Math.hypot((nx + 0.48) * 1.15, ny - 0.54) <= 0.30;
       const frontWheel = Math.hypot((nx - 0.48) * 1.15, ny - 0.54) <= 0.30;
       return body || cabin || backWheel || frontWheel;
+    }
+
+    case 'train': {
+      // Classic steam locomotive facing right: tall cab, long boiler, chimney, dome & 3 wheels
+      const cab = nx >= -0.90 && nx <= -0.26 && ny >= -0.60 && ny <= 0.44;
+      const cabRoof = nx >= -0.95 && nx <= -0.22 && ny >= -0.66 && ny <= -0.44;
+      const boiler = nx >= -0.30 && nx <= 0.80 && ny >= -0.20 && ny <= 0.44;
+      const cowcatcher = insidePolygon(nx, ny, [
+        [0.74, 0.04],
+        [0.95, 0.44],
+        [0.74, 0.44],
+      ]);
+      const chimney = nx >= 0.34 && nx <= 0.62 && ny >= -0.78 && ny <= -0.16;
+      const chimneyRim = nx >= 0.28 && nx <= 0.68 && ny >= -0.82 && ny <= -0.62;
+      const dome = Math.hypot((nx - 0.04) * 1.1, ny + 0.22) <= 0.20;
+      const wheel1 = Math.hypot((nx + 0.56) * 1.15, ny - 0.50) <= 0.27;
+      const wheel2 = Math.hypot((nx - 0.04) * 1.15, ny - 0.52) <= 0.25;
+      const wheel3 = Math.hypot((nx - 0.56) * 1.15, ny - 0.52) <= 0.25;
+      return (
+        cab ||
+        cabRoof ||
+        boiler ||
+        cowcatcher ||
+        chimney ||
+        chimneyRim ||
+        dome ||
+        wheel1 ||
+        wheel2 ||
+        wheel3
+      );
     }
 
     case 'rocket': {

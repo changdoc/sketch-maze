@@ -23,6 +23,10 @@ const hintBtn = document.getElementById('hintBtn');
 const soundBtn = document.getElementById('soundBtn');
 const printBtn = document.getElementById('printBtn');
 const stickerBookBtn = document.getElementById('stickerBookBtn');
+const focusBtn = document.getElementById('focusBtn');
+const focusIcon = document.getElementById('focusIcon');
+const focusLabel = document.getElementById('focusLabel');
+const sketchbookEl = document.querySelector('.sketchbook');
 
 const winModal = document.getElementById('winModal');
 const winStickerPreview = document.getElementById('winStickerPreview');
@@ -65,8 +69,8 @@ let winModalTimeout = null;
 /* ---------- Spiral Binding Rings ---------- */
 
 function buildSpiralRings() {
-  const isVertical = window.innerWidth > 760;
-  const count = isVertical ? 14 : 16;
+  const isPortraitMobile = window.innerWidth <= 760 && window.innerHeight > window.innerWidth;
+  const count = isPortraitMobile ? 16 : 14;
   spiralBar.innerHTML = '';
   for (let i = 0; i < count; i++) {
     const ring = document.createElement('div');
@@ -592,6 +596,34 @@ soundBtn.addEventListener('click', () => {
   if (next) sound.playStep();
 });
 
+let isFocusMode = false;
+function setFocusMode(enabled) {
+  isFocusMode = enabled;
+  sketchbookEl.classList.toggle('focus-mode', enabled);
+  focusBtn.setAttribute('aria-pressed', String(enabled));
+  focusIcon.textContent = enabled ? '⚙️' : '⛶';
+  focusLabel.textContent = enabled ? '모양 고르기' : '크게 보기';
+  requestAnimationFrame(() => handleResize());
+}
+
+focusBtn.addEventListener('click', () => {
+  setFocusMode(!isFocusMode);
+});
+
+// Auto-enter compact focus mode on short landscape phone viewports so the maze fills the screen!
+function syncLandscapePhoneDefault() {
+  const isShortLandscape = window.innerHeight <= 520 && window.innerWidth > window.innerHeight;
+  if (isShortLandscape && !isFocusMode) {
+    setFocusMode(true);
+  }
+}
+window.addEventListener('orientationchange', () => {
+  setTimeout(() => {
+    syncLandscapePhoneDefault();
+    handleResize();
+  }, 120);
+});
+
 printBtn.addEventListener('click', () => {
   state.drawProgress = 1;
   renderer.render(state, performance.now());
@@ -665,6 +697,7 @@ buildShapePicker();
 buildDifficultyPicker();
 buildCrayonTray();
 updateStickerBadge();
+syncLandscapePhoneDefault();
 handleResize();
 startNewMaze(true);
 requestAnimationFrame(loop);

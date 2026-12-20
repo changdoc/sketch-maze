@@ -48,9 +48,9 @@ export class SketchRenderer {
   }
 
   computeTransform(maze) {
-    const padX = Math.max(42, this.width * 0.085);
-    const padTop = Math.max(34, this.height * 0.075);
-    const padBottom = Math.max(44, this.height * 0.105);
+    const padX = clamp(this.width * 0.055, 28, 48);
+    const padTop = clamp(this.height * 0.055, 28, 44);
+    const padBottom = clamp(this.height * 0.072, 36, 54);
     const availW = Math.max(100, this.width - padX * 2);
     const availH = Math.max(100, this.height - padTop - padBottom);
 
@@ -238,14 +238,11 @@ export class SketchRenderer {
       ctx.arc(cx, cy, r, 0, Math.PI * 2);
       ctx.fill();
     } else if (maze.topology === 'hex') {
-      const hexR = this.scale * 1.01;
       for (const cell of maze.cells) {
-        const [cx, cy] = this.worldToScreen(cell.cx, cell.cy);
+        const verts = cell.hexVerts;
         ctx.beginPath();
-        for (let k = 0; k < 6; k++) {
-          const ang = ((60 * k - 30) * Math.PI) / 180;
-          const vx = cx + hexR * Math.cos(ang);
-          const vy = cy + hexR * Math.sin(ang);
+        for (let k = 0; k < verts.length; k++) {
+          const [vx, vy] = this.worldToScreen(verts[k][0], verts[k][1]);
           if (k === 0) ctx.moveTo(vx, vy);
           else ctx.lineTo(vx, vy);
         }
@@ -253,10 +250,16 @@ export class SketchRenderer {
         ctx.fill();
       }
     } else {
-      const sz = this.scale + 0.8;
       for (const cell of maze.cells) {
-        const [x0, y0] = this.worldToScreen(cell.col, cell.row);
-        ctx.fillRect(x0 - 0.4, y0 - 0.4, sz, sz);
+        const q = cell.quad;
+        ctx.beginPath();
+        for (let k = 0; k < 4; k++) {
+          const [vx, vy] = this.worldToScreen(q[k][0], q[k][1]);
+          if (k === 0) ctx.moveTo(vx, vy);
+          else ctx.lineTo(vx, vy);
+        }
+        ctx.closePath();
+        ctx.fill();
       }
     }
 
@@ -373,53 +376,243 @@ export class SketchRenderer {
     ctx.stroke();
   }
 
-  /* ---------- Hand-Drawn Wall Strokes ---------- */
+  /* ---------- Hand-Drawn Curvy Wall Strokes ---------- */
+
+  /**
+   * Stitches connected line walls into smooth chains through degree-2 corners
+   * so blocky 90° stair-steps & corners become lush, hand-drawn sketchbook curves!
+   */
+  buildWallChains(walls, limit) {
+    const lineWalls = [];
+    const arcWalls = [];
+
+    for (let i = 0; i < limit; i++) {
+      const w = walls[i];
+      if (w.type === 'arc') {
+        arcWalls.push(w);
+      } else if (w.v1 && w.v2) {
+        lineWalls.push(w);
+      } else {
+        // Standalone line wall (e.g. Polar radial spoke)
+        arcWalls.push(w);
+      }
+    }
+
+    // Build vertex adjacency across ALL active line walls to find true T-junctions
+    const adj = new Map();
+    const pos = new Map();
+    for (let i = 0; i < lineWalls.length; i++) {
+      const w = lineWalls[i];
+      if (!adj.has(w.v1)) adj.set(w.v1, []);
+      if (!adj.has(w.v2)) adj.set(w.v2, []);
+      adj.get(w.v1).push(i);
+      adj.get(w.v2).push(i);
+      pos.set(w.v1, [w.x1, w.y1]);
+      pos.set(w.v2, [w.x2, w.y2]);
+    }
+
+    function isSmoothCorner(vKey) {
+      const list = adj.get(vKey);
+      if (!list || list.length !== 2) return false;
+      return lineWalls[list[0]].isOuter === lineWalls[list[1]].isOuter;
+    }
+
+    const used = new Uint8Array(lineWalls.length);
+    const chains = [];
+
+    function traceFrom(startWallIdx, startVertex) {
+      const w0 = lineWalls[startWallIdx];
+      used[startWallIdx] = 1;
+      const pts = [pos.get(startVertex)];
+      let curV = w0.v1 === startVertex ? w0.v2 : w0.v1;
+      pts.push(pos.get(curV));
+
+      while (isSmoothCorner(curV)) {
+        const pair = adj.get(curV);
+        const nextIdx = !used[pair[0]] ? pair[0] : !used[pair[1]] ? pair[1] : -1;
+        if (nextIdx === -1) break;
+        used[nextIdx] = 1;
+        const nw = lineWalls[nextIdx];
+        curV = nw.v1 === curV ? nw.v2 : nw.v1;
+        pts.push(pos.get(curV));
+      }
+
+      const closed = curV === startVertex && pts.length > 3;
+      chains.push({
+        pts,
+        isOuter: w0.isOuter,
+        seed: w0.seed,
+        closed,
+      });
+    }
+
+    // 1. Start chains from all non-smooth vertices (endpoints & T-junctions)
+    for (const [vKey, list] of adj.entries()) {
+      if (isSmoothCorner(vKey)) continue;
+      for (const wIdx of list) {
+        if (!used[wIdx]) traceFrom(wIdx, vKey);
+      }
+    }
+
+    // 2. Remaining unused walls form closed smooth loops
+    for (let i = 0; i < lineWalls.length; i++) {
+      if (!used[i]) traceFrom(i, lineWalls[i].v1);
+    }
+
+    return { chains, others: arcWalls };
+  }
 
   drawWallsSubset(ctx, maze, count) {
     const cellPx = maze.cellSize * this.scale;
     const outerWidth = clamp(cellPx * 0.125, 2.6, 5.2);
-    const innerWidth = clamp(cellPx * 0.09, 1.8, 3.8);
-    const wobble = clamp(cellPx * 0.036, 0.55, 1.85);
+    const innerWidth = clamp(cellPx * 0.092, 1.9, 3.8);
+    const wobble = clamp(cellPx * 0.045, 0.7, 2.2);
+
+    const limit = Math.min(count, maze.walls.length);
+    const { chains, others } = this.buildWallChains(maze.walls, limit);
 
     ctx.save();
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
-    const limit = Math.min(count, maze.walls.length);
-    for (let i = 0; i < limit; i++) {
-      const w = maze.walls[i];
+    // Draw smooth curvy wall chains (Grid & Hex)
+    for (const chain of chains) {
+      const screenPts = chain.pts.map(([wx, wy]) => this.worldToScreen(wx, wy));
+      const lineW = chain.isOuter ? outerWidth : innerWidth;
+      const mainColor = chain.isOuter ? '#2a2623' : '#3d3731';
+      const ghostColor = chain.isOuter
+        ? 'rgba(42, 38, 35, 0.28)'
+        : 'rgba(61, 55, 49, 0.22)';
+
+      // Primary curvy hand-drawn stroke
+      ctx.strokeStyle = mainColor;
+      ctx.lineWidth = lineW;
+      this.strokeCurvyChain(ctx, screenPts, chain.seed, wobble, chain.closed, cellPx);
+
+      // Subtle offset double-sketch stroke for authentic sketchbook pen/pencil texture
+      ctx.strokeStyle = ghostColor;
+      ctx.lineWidth = lineW * 0.55;
+      this.strokeCurvyChain(
+        ctx,
+        screenPts,
+        chain.seed ^ 0x9e37,
+        wobble * 1.55,
+        chain.closed,
+        cellPx
+      );
+    }
+
+    // Draw Polar arcs & standalone radial spokes with organic hand-drawn wave
+    for (const w of others) {
       const lineW = w.isOuter ? outerWidth : innerWidth;
       const mainColor = w.isOuter ? '#2a2623' : '#3d3731';
-      const ghostColor = w.isOuter ? 'rgba(42, 38, 35, 0.30)' : 'rgba(61, 55, 49, 0.24)';
+      const ghostColor = w.isOuter
+        ? 'rgba(42, 38, 35, 0.28)'
+        : 'rgba(61, 55, 49, 0.22)';
 
       if (w.type === 'line') {
         const [x1, y1] = this.worldToScreen(w.x1, w.y1);
         const [x2, y2] = this.worldToScreen(w.x2, w.y2);
 
-        // Pass 1: primary hand-drawn ink/pencil stroke
         ctx.strokeStyle = mainColor;
         ctx.lineWidth = lineW;
-        this.strokeWobblyLine(ctx, x1, y1, x2, y2, w.seed, wobble);
+        this.strokeBowedSegment(ctx, x1, y1, x2, y2, w.seed, wobble, cellPx);
 
-        // Pass 2: subtle offset double-sketch stroke for real sketchbook marker feel
         ctx.strokeStyle = ghostColor;
         ctx.lineWidth = lineW * 0.55;
-        this.strokeWobblyLine(ctx, x1, y1, x2, y2, w.seed ^ 0x9e37, wobble * 1.45);
+        this.strokeBowedSegment(ctx, x1, y1, x2, y2, w.seed ^ 0x9e37, wobble * 1.4, cellPx);
       } else if (w.type === 'arc') {
         const [cx, cy] = this.worldToScreen(w.cx, w.cy);
         const r = w.r * this.scale;
 
         ctx.strokeStyle = mainColor;
         ctx.lineWidth = lineW;
-        this.strokeWobblyArc(ctx, cx, cy, r, w.a0, w.a1, w.seed, wobble);
+        this.strokeWobblyArc(ctx, cx, cy, r, w.a0, w.a1, w.seed, wobble * 1.2);
 
         ctx.strokeStyle = ghostColor;
         ctx.lineWidth = lineW * 0.55;
-        this.strokeWobblyArc(ctx, cx, cy, r, w.a0, w.a1, w.seed ^ 0x9e37, wobble * 1.45);
+        this.strokeWobblyArc(ctx, cx, cy, r, w.a0, w.a1, w.seed ^ 0x9e37, wobble * 1.7);
       }
     }
 
     ctx.restore();
+  }
+
+  /**
+   * Renders a connected wall polyline as a lush, flowing quadratic Bézier spline
+   * so every corner is organically rounded and every straight run gently curves!
+   */
+  strokeCurvyChain(ctx, pts, seed, wobble, closed, cellPx) {
+    if (pts.length < 2) return;
+    const rng = createRng(seed);
+
+    if (pts.length === 2) {
+      this.strokeBowedSegment(
+        ctx,
+        pts[0][0],
+        pts[0][1],
+        pts[1][0],
+        pts[1][1],
+        seed,
+        wobble,
+        cellPx
+      );
+      return;
+    }
+
+    // Apply tiny deterministic sketch jitter to interior control points only (keep endpoints anchored!)
+    const jPts = pts.map(([x, y], idx) => {
+      const isEnd = !closed && (idx === 0 || idx === pts.length - 1);
+      if (isEnd) return [x, y];
+      return [x + (rng() - 0.5) * wobble * 1.4, y + (rng() - 0.5) * wobble * 1.4];
+    });
+
+    ctx.beginPath();
+    if (closed) {
+      const n = jPts.length - 1;
+      const startMidX = (jPts[n - 1][0] + jPts[0][0]) * 0.5;
+      const startMidY = (jPts[n - 1][1] + jPts[0][1]) * 0.5;
+      ctx.moveTo(startMidX, startMidY);
+      for (let i = 0; i < n; i++) {
+        const next = jPts[(i + 1) % n];
+        const mx = (jPts[i][0] + next[0]) * 0.5;
+        const my = (jPts[i][1] + next[1]) * 0.5;
+        ctx.quadraticCurveTo(jPts[i][0], jPts[i][1], mx, my);
+      }
+      ctx.closePath();
+    } else {
+      ctx.moveTo(jPts[0][0], jPts[0][1]);
+      for (let i = 1; i < jPts.length - 1; i++) {
+        const mx = (jPts[i][0] + jPts[i + 1][0]) * 0.5;
+        const my = (jPts[i][1] + jPts[i + 1][1]) * 0.5;
+        ctx.quadraticCurveTo(jPts[i][0], jPts[i][1], mx, my);
+      }
+      const last = jPts[jPts.length - 1];
+      ctx.lineTo(last[0], last[1]);
+    }
+    ctx.stroke();
+  }
+
+  /**
+   * Gently curved single wall segment (used for 1-cell walls between junctions & polar spokes).
+   */
+  strokeBowedSegment(ctx, x1, y1, x2, y2, seed, wobble, cellPx) {
+    const rng = createRng(seed);
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const len = Math.hypot(dx, dy);
+    if (len < 0.5) return;
+
+    const nx = -dy / len;
+    const ny = dx / len;
+    const bow = (rng() - 0.5) * 2 * Math.min(len * 0.14, cellPx * 0.12 + wobble);
+    const cx = (x1 + x2) * 0.5 + nx * bow;
+    const cy = (y1 + y2) * 0.5 + ny * bow;
+
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.quadraticCurveTo(cx, cy, x2, y2);
+    ctx.stroke();
   }
 
   strokeWobblyLine(ctx, x1, y1, x2, y2, seed, wobble) {
@@ -1083,6 +1276,74 @@ export class SketchRenderer {
           }
         }
         ctx.strokeRect(-r * 0.46, -r * 0.68, r * 1.08, r * 0.72);
+        break;
+      }
+
+      case 'train': {
+        // Cute green steam locomotive!
+        // Chimney
+        ctx.fillStyle = '#3d3731';
+        ctx.fillRect(r * 0.22, -r * 0.68, r * 0.24, r * 0.42);
+        ctx.strokeRect(r * 0.22, -r * 0.68, r * 0.24, r * 0.42);
+        // Little puff of steam
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(r * 0.34, -r * 0.84, r * 0.14, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        // Boiler
+        ctx.fillStyle = '#43a047';
+        ctx.beginPath();
+        ctx.roundRect(-r * 0.22, -r * 0.28, r * 0.92, r * 0.68, r * 0.14);
+        ctx.fill();
+        ctx.stroke();
+        // Cab
+        ctx.fillStyle = '#ef5350';
+        ctx.beginPath();
+        ctx.roundRect(-r * 0.72, -r * 0.58, r * 0.56, r * 0.98, r * 0.10);
+        ctx.fill();
+        ctx.stroke();
+        // Cab window
+        ctx.fillStyle = '#b3e5fc';
+        ctx.fillRect(-r * 0.58, -r * 0.42, r * 0.28, r * 0.30);
+        ctx.strokeRect(-r * 0.58, -r * 0.42, r * 0.28, r * 0.30);
+        // Wheels
+        ctx.fillStyle = '#3d3731';
+        for (const wx of [-r * 0.44, r * 0.04, r * 0.46]) {
+          ctx.beginPath();
+          ctx.arc(wx, r * 0.50, r * 0.20, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+        break;
+      }
+
+      case 'station': {
+        // Cute train station house with clock!
+        ctx.fillStyle = '#fff3e0';
+        ctx.fillRect(-r * 0.64, -r * 0.10, r * 1.28, r * 0.78);
+        ctx.strokeRect(-r * 0.64, -r * 0.10, r * 1.28, r * 0.78);
+        // Red pitched roof
+        ctx.fillStyle = '#ef5350';
+        ctx.beginPath();
+        ctx.moveTo(-r * 0.80, -r * 0.06);
+        ctx.lineTo(0, -r * 0.76);
+        ctx.lineTo(r * 0.80, -r * 0.06);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        // Station clock
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(0, -r * 0.34, r * 0.18, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        // Arch doorway
+        ctx.fillStyle = '#8d6e63';
+        ctx.beginPath();
+        ctx.roundRect(-r * 0.22, r * 0.14, r * 0.44, r * 0.54, [r * 0.22, r * 0.22, 0, 0]);
+        ctx.fill();
+        ctx.stroke();
         break;
       }
 

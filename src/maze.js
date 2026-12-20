@@ -254,6 +254,36 @@ function buildGridTopology(shape, diff, seed) {
   // Keep ONLY the largest 4-connected component so zero unreachable islands exist
   keepLargestComponent(activeGrid, rows, cols);
 
+  // Smooth organic wave + hand-drawn vertex warping so corridors flow with curves, not boxy 90° lines!
+  const phaseRng = createRng(seed ^ 0x41a7);
+  const p1 = phaseRng() * Math.PI * 2;
+  const p2 = phaseRng() * Math.PI * 2;
+  const p3 = phaseRng() * Math.PI * 2;
+  const p4 = phaseRng() * Math.PI * 2;
+  const vertexCache = new Map();
+
+  function warpVertex(c, r) {
+    const key = `${c},${r}`;
+    const hit = vertexCache.get(key);
+    if (hit) return hit;
+
+    // Gentle low-frequency flowing wave across the whole sketchbook
+    const waveX = Math.sin(r * 0.68 + p1) * 0.16 + Math.cos((c + r) * 0.42 + p2) * 0.08;
+    const waveY = Math.cos(c * 0.68 + p3) * 0.16 + Math.sin((c - r) * 0.42 + p4) * 0.08;
+
+    // Subtle per-corner organic hand irregularity
+    const vrng = createRng(hashInts(c * 73 + 17, r * 139 + 31, seed));
+    const jitX = (vrng() - 0.5) * 0.16;
+    const jitY = (vrng() - 0.5) * 0.16;
+
+    // Strictly bounded so no two adjacent grid corners can ever cross or pinch a corridor!
+    const dx = Math.max(-0.25, Math.min(0.25, waveX + jitX));
+    const dy = Math.max(-0.25, Math.min(0.25, waveY + jitY));
+    const pt = [(c + dx) * cellSize, (r + dy) * cellSize];
+    vertexCache.set(key, pt);
+    return pt;
+  }
+
   const cellSize = 1;
   const idGrid = Array.from({ length: rows }, () => new Int32Array(cols).fill(-1));
   const cells = [];
@@ -263,12 +293,19 @@ function buildGridTopology(shape, diff, seed) {
       if (!activeGrid[r][c]) continue;
       const id = cells.length;
       idGrid[r][c] = id;
+      const tl = warpVertex(c, r);
+      const tr = warpVertex(c + 1, r);
+      const br = warpVertex(c + 1, r + 1);
+      const bl = warpVertex(c, r + 1);
+      const cx = (tl[0] + tr[0] + br[0] + bl[0]) * 0.25;
+      const cy = (tl[1] + tr[1] + br[1] + bl[1]) * 0.25;
       cells.push({
         id,
         row: r,
         col: c,
-        cx: (c + 0.5) * cellSize,
-        cy: (r + 0.5) * cellSize,
+        cx,
+        cy,
+        quad: [tl, tr, br, bl],
         radius: cellSize * 0.5,
         neighbors: [],
         open: new Set(),
@@ -293,34 +330,69 @@ function buildGridTopology(shape, diff, seed) {
     }
   }
 
-  // Compute tight bounds of active cells
-  let minC = cols;
-  let maxC = 0;
-  let minR = rows;
-  let maxR = 0;
+  // Compute tight bounds of warped active cells
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
   for (const cell of cells) {
-    if (cell.col < minC) minC = cell.col;
-    if (cell.col > maxC) maxC = cell.col;
-    if (cell.row < minR) minR = cell.row;
-    if (cell.row > maxR) maxR = cell.row;
+    for (const [qx, qy] of cell.quad) {
+      if (qx < minX) minX = qx;
+      if (qx > maxX) maxX = qx;
+      if (qy < minY) minY = qy;
+      if (qy > maxY) maxY = qy;
+    }
   }
 
   const bounds = {
-    minX: minC * cellSize,
-    maxX: (maxC + 1) * cellSize,
-    minY: minR * cellSize,
-    maxY: (maxR + 1) * cellSize,
-    width: (maxC - minC + 1) * cellSize,
-    height: (maxR - minR + 1) * cellSize,
+    minX,
+    maxX,
+    minY,
+    maxY,
+    width: maxX - minX,
+    height: maxY - minY,
   };
 
-  function cellByPoint(x, y) {
-    const c = Math.floor(x / cellSize);
-    const r = Math.floor(y / cellSize);
-    if (r >= 0 && r < rows && c >= 0 && c < cols && idGrid[r][c] !== -1) {
-      return idGrid[r][c];
+  function pointInQuad(px, py, quad) {
+    let inside = false;
+    for (let i = 0, j = 3; i < 4; j = i++) {
+      const xi = quad[i][0];
+      const yi = quad[i][1];
+      const xj = quad[j][0];
+      const yj = quad[j][1];
+      const intersect =
+        yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / (yj - yi + 1e-12) + xi;
+      if (intersect) inside = !inside;
     }
-    return -1;
+    return inside;
+  }
+
+  function cellByPoint(x, y) {
+    const c0 = Math.floor(x / cellSize);
+    const r0 = Math.floor(y / cellSize);
+    let nearestId = -1;
+    let nearestDistSq = (cellSize * 0.72) ** 2;
+
+    for (let dr = -1; dr <= 1; dr++) {
+      const r = r0 + dr;
+      if (r < 0 || r >= rows) continue;
+      for (let dc = -1; dc <= 1; dc++) {
+        const c = c0 + dc;
+        if (c < 0 || c >= cols) continue;
+        const cid = idGrid[r][c];
+        if (cid === -1) continue;
+        const cell = cells[cid];
+        if (pointInQuad(x, y, cell.quad)) return cid;
+        const dx = x - cell.cx;
+        const dy = y - cell.cy;
+        const dSq = dx * dx + dy * dy;
+        if (dSq < nearestDistSq) {
+          nearestDistSq = dSq;
+          nearestId = cid;
+        }
+      }
+    }
+    return nearestId;
   }
 
   const boundaryIds = cells.filter((c) => c.neighbors.length < 4).map((c) => c.id);
@@ -329,15 +401,19 @@ function buildGridTopology(shape, diff, seed) {
     const walls = [];
     const seen = new Set();
 
-    function addWall(x1, y1, x2, y2, isOuter, cellId = -1, outNx = 0, outNy = 0) {
-      const key =
-        x1 < x2 || (x1 === x2 && y1 < y2)
-          ? `${x1},${y1}-${x2},${y2}`
-          : `${x2},${y2}-${x1},${y1}`;
+    function addWall(c1, r1, c2, r2, isOuter, cellId = -1, outNx = 0, outNy = 0) {
+      const k1 = `${c1},${r1}`;
+      const k2 = `${c2},${r2}`;
+      const key = k1 < k2 ? `${k1}-${k2}` : `${k2}-${k1}`;
       if (seen.has(key)) return;
       seen.add(key);
+
+      const [x1, y1] = warpVertex(c1, r1);
+      const [x2, y2] = warpVertex(c2, r2);
       walls.push({
         type: 'line',
+        v1: k1,
+        v2: k2,
         x1,
         y1,
         x2,
@@ -348,37 +424,33 @@ function buildGridTopology(shape, diff, seed) {
         midY: (y1 + y2) * 0.5,
         outNx,
         outNy,
-        seed: hashInts(Math.round(x1 * 17 + y1 * 31), Math.round(x2 * 13 + y2 * 29), seed),
+        seed: hashInts(c1 * 17 + r1 * 31, c2 * 13 + r2 * 29, seed),
         sortKey: (y1 + y2) * 0.5 + (x1 + x2) * 0.15,
       });
     }
 
     for (const cell of cells) {
       const { row: r, col: c } = cell;
-      const x0 = c * cellSize;
-      const y0 = r * cellSize;
-      const x1 = x0 + cellSize;
-      const y1 = y0 + cellSize;
 
       // Top
       const topId = r > 0 ? idGrid[r - 1][c] : -1;
-      if (topId === -1) addWall(x0, y0, x1, y0, true, cell.id, 0, -1);
-      else if (!cell.open.has(topId)) addWall(x0, y0, x1, y0, false);
+      if (topId === -1) addWall(c, r, c + 1, r, true, cell.id, 0, -1);
+      else if (!cell.open.has(topId)) addWall(c, r, c + 1, r, false);
 
       // Bottom
       const botId = r < rows - 1 ? idGrid[r + 1][c] : -1;
-      if (botId === -1) addWall(x0, y1, x1, y1, true, cell.id, 0, 1);
-      else if (!cell.open.has(botId)) addWall(x0, y1, x1, y1, false);
+      if (botId === -1) addWall(c, r + 1, c + 1, r + 1, true, cell.id, 0, 1);
+      else if (!cell.open.has(botId)) addWall(c, r + 1, c + 1, r + 1, false);
 
       // Left
       const leftId = c > 0 ? idGrid[r][c - 1] : -1;
-      if (leftId === -1) addWall(x0, y0, x0, y1, true, cell.id, -1, 0);
-      else if (!cell.open.has(leftId)) addWall(x0, y0, x0, y1, false);
+      if (leftId === -1) addWall(c, r, c, r + 1, true, cell.id, -1, 0);
+      else if (!cell.open.has(leftId)) addWall(c, r, c, r + 1, false);
 
       // Right
       const rightId = c < cols - 1 ? idGrid[r][c + 1] : -1;
-      if (rightId === -1) addWall(x1, y0, x1, y1, true, cell.id, 1, 0);
-      else if (!cell.open.has(rightId)) addWall(x1, y0, x1, y1, false);
+      if (rightId === -1) addWall(c + 1, r, c + 1, r + 1, true, cell.id, 1, 0);
+      else if (!cell.open.has(rightId)) addWall(c + 1, r, c + 1, r + 1, false);
     }
 
     const startGate = openBestOuterGate(walls, startId, [-0.78, -0.62]);
@@ -680,18 +752,45 @@ function buildHexTopology(diff, seed) {
     }
   }
 
+  const phaseRng = createRng(seed ^ 0x73b9);
+  const hp1 = phaseRng() * Math.PI * 2;
+  const hp2 = phaseRng() * Math.PI * 2;
+  const hexVertexCache = new Map();
+
+  function warpedHexVertex(cx, cy, idx) {
+    const [rawX, rawY] = hexVertex(cx, cy, size, idx);
+    const key = `${Math.round(rawX * 100)},${Math.round(rawY * 100)}`;
+    const hit = hexVertexCache.get(key);
+    if (hit) return { key, pt: hit };
+    const wx = Math.sin(rawY * 0.55 + hp1) * 0.14;
+    const wy = Math.cos(rawX * 0.55 + hp2) * 0.14;
+    const pt = [rawX + wx, rawY + wy];
+    hexVertexCache.set(key, pt);
+    return { key, pt };
+  }
+
   let minX = Infinity;
   let maxX = -Infinity;
   let minY = Infinity;
   let maxY = -Infinity;
   for (const cell of cells) {
+    cell.hexVerts = [];
+    let sumX = 0;
+    let sumY = 0;
     for (let k = 0; k < 6; k++) {
-      const [vx, vy] = hexVertex(cell.cx, cell.cy, size, k);
-      if (vx < minX) minX = vx;
-      if (vx > maxX) maxX = vx;
-      if (vy < minY) minY = vy;
-      if (vy > maxY) maxY = vy;
+      const { pt } = warpedHexVertex(cell.cx, cell.cy, k);
+      cell.hexVerts.push(pt);
+      sumX += pt[0];
+      sumY += pt[1];
+      if (pt[0] < minX) minX = pt[0];
+      if (pt[0] > maxX) maxX = pt[0];
+      if (pt[1] < minY) minY = pt[1];
+      if (pt[1] > maxY) maxY = pt[1];
     }
+    cell.rawCx = cell.cx;
+    cell.rawCy = cell.cy;
+    cell.cx = sumX / 6;
+    cell.cy = sumY / 6;
   }
 
   const bounds = {
@@ -704,9 +803,11 @@ function buildHexTopology(diff, seed) {
   };
 
   function cellByPoint(x, y) {
-    // Exact pointy-top pixel-to-axial conversion + cube rounding
-    const fq = ((sqrt3 / 3) * x - (1 / 3) * y) / size;
-    const fr = ((2 / 3) * y) / size;
+    // Undo approximate wave shift for accurate axial hit-testing
+    const ux = x - Math.sin(y * 0.55 + hp1) * 0.14;
+    const uy = y - Math.cos(x * 0.55 + hp2) * 0.14;
+    const fq = ((sqrt3 / 3) * ux - (1 / 3) * uy) / size;
+    const fr = ((2 / 3) * uy) / size;
     const fs = -fq - fr;
 
     let rq = Math.round(fq);
@@ -743,13 +844,17 @@ function buildHexTopology(diff, seed) {
           seen.add(edgeKey);
         }
 
-        const [x1, y1] = hexVertex(cell.cx, cell.cy, size, d);
-        const [x2, y2] = hexVertex(cell.cx, cell.cy, size, (d + 1) % 6);
+        const vA = warpedHexVertex(cell.rawCx, cell.rawCy, d);
+        const vB = warpedHexVertex(cell.rawCx, cell.rawCy, (d + 1) % 6);
+        const [x1, y1] = vA.pt;
+        const [x2, y2] = vB.pt;
         const midX = (x1 + x2) * 0.5;
         const midY = (y1 + y2) * 0.5;
         const outLen = Math.hypot(midX - cell.cx, midY - cell.cy) || 1;
         walls.push({
           type: 'line',
+          v1: vA.key,
+          v2: vB.key,
           x1,
           y1,
           x2,

@@ -23,6 +23,7 @@ body {
   padding: 0;
   width: 100%;
   height: 100%;
+  height: 100dvh;
   overflow: hidden;
   font-family: var(--font-hand);
   color: var(--ink);
@@ -34,7 +35,8 @@ body {
 .desk {
   width: 100%;
   height: 100%;
-  padding: 12px 14px;
+  padding: max(6px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
+    max(6px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
   display: flex;
   align-items: center;
   justify-content: center;
@@ -49,57 +51,56 @@ body {
     radial-gradient(circle at 30% 20%, var(--desk-bg-1), var(--desk-bg-2));
 }
 
-/* Physical Spiral Sketchbook */
+/* Physical Spiral Sketchbook — maximizes maze canvas on iPad & desktop */
 .sketchbook {
   position: relative;
   width: 100%;
-  max-width: 1080px;
+  max-width: 1480px;
   height: 100%;
-  max-height: 920px;
   display: flex;
   flex-direction: row;
   border-radius: 14px 20px 20px 14px;
   background: var(--paper);
   box-shadow:
-    0 18px 40px rgba(68, 45, 18, 0.28),
-    0 4px 10px rgba(68, 45, 18, 0.16),
+    0 14px 34px rgba(68, 45, 18, 0.25),
+    0 3px 8px rgba(68, 45, 18, 0.14),
     inset -4px 0 0 #efe5cc,
     inset 0 -4px 0 #ebe0c4;
   border: 2px solid #d9cbb0;
   overflow: hidden;
 }
 
-/* Spiral Wire Binding on the left (desktop/landscape tablet) */
+/* Spiral Wire Binding on the left (desktop/iPad/landscape) */
 .spiral-bar {
-  width: 34px;
-  flex: 0 0 34px;
+  width: 24px;
+  flex: 0 0 24px;
   background: linear-gradient(90deg, #e7dcc4 0%, #f5eedb 65%, #e5d8bc 100%);
-  border-right: 2px dashed rgba(130, 112, 85, 0.28);
+  border-right: 2px dashed rgba(130, 112, 85, 0.26);
   display: flex;
   flex-direction: column;
   justify-content: space-evenly;
   align-items: center;
-  padding: 16px 0;
+  padding: 12px 0;
   z-index: 2;
 }
 
 .spiral-ring {
   position: relative;
-  width: 28px;
-  height: 12px;
+  width: 22px;
+  height: 10px;
   border-radius: 999px;
   background: linear-gradient(180deg, #62605d 0%, #b5b2ac 45%, #3d3b38 100%);
-  box-shadow: 0 2px 3px rgba(0, 0, 0, 0.28);
-  transform: translateX(-6px);
+  box-shadow: 0 2px 3px rgba(0, 0, 0, 0.25);
+  transform: translateX(-5px);
 }
 
 .spiral-ring::after {
   content: '';
   position: absolute;
-  right: -4px;
+  right: -3px;
   top: 2px;
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
   background: #cbbca0;
   box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
@@ -112,9 +113,33 @@ body {
   height: 100%;
   display: flex;
   flex-direction: column;
-  padding: 10px 16px 12px 14px;
-  gap: 8px;
+  padding: 7px 12px 8px 10px;
+  gap: 6px;
   background: var(--paper);
+}
+
+/* Focus Mode: hides setup strip so maze takes ~90% of iPad/phone screen! */
+.sketchbook.focus-mode .controls-strip {
+  display: none;
+}
+
+.sketchbook.focus-mode .page {
+  padding: 5px 10px 6px 8px;
+  gap: 4px;
+}
+
+.focus-pill {
+  background: #edf7ff;
+  border-color: #7eb6e6;
+  box-shadow: 0 2px 0 #6ca6d8;
+  color: #1f4f7a;
+}
+
+.sketchbook.focus-mode .focus-pill {
+  background: #ffe9c7;
+  border-color: #e87a4a;
+  box-shadow: 0 2px 0 #d96939;
+  color: #8f3015;
 }
 
 /* Top Header */
@@ -730,59 +755,117 @@ body {
   }
 }
 
-/* ---------- Mobile / Portrait Tablet Layout ---------- */
-@media (max-width: 760px) {
+/* ---------- iPad & Touch Tablet Optimization ---------- */
+@media (pointer: coarse) and (min-width: 700px) {
   .desk {
-    padding: 6px;
+    padding: max(3px, env(safe-area-inset-top)) max(4px, env(safe-area-inset-right))
+      max(3px, env(safe-area-inset-bottom)) max(4px, env(safe-area-inset-left));
+  }
+
+  .sketchbook {
+    max-width: none;
+    border-radius: 12px;
+  }
+
+  .controls-strip {
+    gap: 4px;
+  }
+
+  .shape-chip {
+    padding: 4px 9px;
+    font-size: 0.9rem;
+  }
+}
+
+/* ---------- Mobile Portrait Layout (iPhone Portrait) ---------- */
+@media (max-width: 760px) and (orientation: portrait) {
+  .desk {
+    padding: max(4px, env(safe-area-inset-top)) max(4px, env(safe-area-inset-right))
+      max(4px, env(safe-area-inset-bottom)) max(4px, env(safe-area-inset-left));
   }
 
   .sketchbook {
     flex-direction: column;
-    border-radius: 16px;
+    border-radius: 14px;
   }
 
   .spiral-bar {
     width: 100%;
-    height: 24px;
-    flex: 0 0 24px;
+    height: 18px;
+    flex: 0 0 18px;
     flex-direction: row;
     border-right: none;
-    border-bottom: 2px dashed rgba(130, 112, 85, 0.28);
-    padding: 0 14px;
+    border-bottom: 2px dashed rgba(130, 112, 85, 0.26);
+    padding: 0 12px;
   }
 
   .spiral-ring {
-    width: 10px;
-    height: 20px;
-    transform: translateY(-4px);
+    width: 8px;
+    height: 15px;
+    transform: translateY(-3px);
   }
 
   .spiral-ring::after {
-    right: 2px;
+    right: 1px;
     top: auto;
-    bottom: -3px;
-    width: 6px;
-    height: 6px;
+    bottom: -2px;
+    width: 5px;
+    height: 5px;
   }
 
   .page {
-    padding: 8px 10px 10px;
-    gap: 6px;
+    padding: 6px 8px 7px;
+    gap: 5px;
+  }
+
+  .book-title {
+    font-size: 1.1rem;
   }
 
   .story-line {
+    display: none;
+  }
+
+  .pill-btn {
+    padding: 4px 8px;
+    font-size: 0.82rem;
+  }
+
+  .icon-btn {
+    width: 32px;
+    height: 32px;
     font-size: 0.95rem;
-    padding: 1px 8px;
+  }
+
+  .shape-chip {
+    padding: 4px 8px;
+    font-size: 0.86rem;
+  }
+
+  .diff-chip {
+    padding: 3px 7px;
+    font-size: 0.8rem;
+  }
+
+  .new-maze-btn {
+    padding: 4px 10px;
+    font-size: 0.86rem;
   }
 
   .toolbox {
     flex-direction: column;
     align-items: stretch;
-    gap: 6px;
+    gap: 5px;
   }
 
   .crayon-tray {
     justify-content: space-between;
+  }
+
+  .crayon-body {
+    min-width: 40px;
+    height: 26px;
+    font-size: 0.76rem;
   }
 
   .tool-actions {
@@ -792,12 +875,95 @@ body {
   .tool-btn {
     flex: 1;
     justify-content: center;
-    padding: 7px 6px;
-    font-size: 0.86rem;
+    padding: 6px 5px;
+    font-size: 0.82rem;
   }
 
   .sticker-grid {
     grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+/* ---------- iPhone Landscape / Short Wide Viewport ---------- */
+@media (max-height: 540px) and (orientation: landscape) {
+  .desk {
+    padding: max(2px, env(safe-area-inset-top)) max(4px, env(safe-area-inset-right))
+      max(2px, env(safe-area-inset-bottom)) max(4px, env(safe-area-inset-left));
+  }
+
+  .sketchbook {
+    max-width: none;
+    border-radius: 10px;
+  }
+
+  .spiral-bar {
+    width: 16px;
+    flex: 0 0 16px;
+    padding: 6px 0;
+  }
+
+  .spiral-ring {
+    width: 14px;
+    height: 7px;
+  }
+
+  .page {
+    padding: 4px 8px;
+    gap: 3px;
+  }
+
+  .book-title {
+    font-size: 1rem;
+  }
+
+  .story-line {
+    display: none;
+  }
+
+  .pill-btn {
+    padding: 3px 8px;
+    font-size: 0.8rem;
+  }
+
+  .icon-btn {
+    width: 28px;
+    height: 28px;
+    font-size: 0.9rem;
+  }
+
+  .shape-chip {
+    padding: 3px 7px;
+    font-size: 0.8rem;
+  }
+
+  .diff-chip {
+    padding: 2px 7px;
+    font-size: 0.78rem;
+  }
+
+  .new-maze-btn {
+    padding: 3px 10px;
+    font-size: 0.82rem;
+  }
+
+  .crayon-tip {
+    width: 14px;
+    height: 7px;
+  }
+
+  .crayon-body {
+    min-width: 38px;
+    height: 22px;
+    font-size: 0.74rem;
+  }
+
+  .tool-btn {
+    padding: 4px 8px;
+    font-size: 0.8rem;
+  }
+
+  .touch-hint {
+    display: none;
   }
 }
 
